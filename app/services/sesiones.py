@@ -9,9 +9,9 @@ import hashlib
 import hmac
 import secrets
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import select, update
+from sqlalchemy import delete, or_, select, update
 from sqlalchemy.orm import Session
 
 from app.core.config import SESION_ABSOLUTA, SESION_INACTIVIDAD
@@ -74,6 +74,17 @@ def revocar_sesion(db: Session, token: str | None) -> None:
         return
     db.execute(update(Sesion).where(Sesion.token_hash == _hash(token)).values(revocada=True))
     db.commit()
+
+
+def purgar_sesiones(db: Session, dias_gracia: int = 7) -> int:
+    """Borra sesiones revocadas o vencidas hace más de `dias_gracia` días. Devuelve cuántas borró.
+    Pensada para correr periódicamente (tarea programada del hosting)."""
+    limite = ahora() - timedelta(days=dias_gracia)
+    resultado = db.execute(
+        delete(Sesion).where(or_(Sesion.revocada.is_(True), Sesion.expira_en < limite))
+    )
+    db.commit()
+    return resultado.rowcount or 0
 
 
 def csrf_valido(sesion: Sesion, recibido: str | None) -> bool:

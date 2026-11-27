@@ -29,7 +29,9 @@ for _prefijo in ("postgres://", "postgresql://"):
         break
 
 # ── URL pública y secretos ────────────────────────────────────────────────
-BASE_URL = os.getenv("BASE_URL", "http://localhost:8000").rstrip("/")
+BASE_URL = os.getenv("BASE_URL", "" if ES_PROD else "http://localhost:8000").rstrip("/")
+if ES_PROD and not BASE_URL.startswith("https://"):
+    raise RuntimeError("En producción BASE_URL es obligatorio y tiene que empezar con https://")
 SECRET_KEY = os.getenv("SECRET_KEY", "")
 if len(SECRET_KEY) < 32:
     raise RuntimeError("SECRET_KEY es obligatorio (32+ caracteres aleatorios, ver .env.example)")
@@ -43,7 +45,8 @@ GOOGLE_REDIRECT_URI = f"{BASE_URL}/auth/callback"
 GOOGLE_ISSUERS = {"https://accounts.google.com", "accounts.google.com"}
 
 # ── Sesión ────────────────────────────────────────────────────────────────
-COOKIE_SESION = "luna_sesion"
+# En prod, prefijo __Host-: el navegador exige Secure, path=/ y sin Domain (un subdominio no puede pisarla).
+COOKIE_SESION = "__Host-luna_sesion" if ES_PROD else "luna_sesion"
 SESION_INACTIVIDAD = timedelta(minutes=30)
 SESION_ABSOLUTA = timedelta(hours=12)
 

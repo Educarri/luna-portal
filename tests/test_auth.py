@@ -163,6 +163,65 @@ def test_sesion_vence_por_tiempo_absoluto(client, db):
     assert "Continuar con Google" in client.get("/").text
 
 
+def test_callback_real_sin_cookie_oauth_falla_por_state(client, db):
+    """Sin mock: Authlib tiene que rechazar un callback cuyo state no viene de /auth/login."""
+    r = client.get("/auth/callback?code=abc&state=inventado")
+    assert r.status_code == 400
+    assert db.scalars(select(Sesion)).first() is None
+
+
+def test_callback_real_con_state_distinto_al_emitido(client, db):
+    client.get("/auth/login", follow_redirects=False)  # emite un state y lo guarda en la cookie luna_oauth
+    r = client.get("/auth/callback?code=abc&state=otro-state")
+    assert r.status_code == 400
+    assert db.scalars(select(Sesion)).first() is None
+
+
+@pytest.mark.parametrize("extra", [{"email": ""}, {"email": None}])
+def test_callback_sin_email(client, db, extra):
+    assert loguear(client, **extra).status_code == 403
+    assert db.scalars(select(Sesion)).first() is None
+
+
+def test_issuer_sin_esquema_es_valido(client):
+    assert loguear(client, iss="accounts.google.com").status_code == 303
+
+
+def test_logout_sin_origin_ni_referer_es_403(client, db):
+    loguear(client)
+    assert client.post("/auth/logout", data={"csrf_token": csrf_de(db)}).status_code == 403
+
+
+def test_logout_con_referer_propio_sin_origin(client, db):
+    loguear(client)
+    r = client.post("/auth/logout", data={"csrf_token": csrf_de(db)},
+                    headers={"referer": "http://testserver/"}, follow_redirects=False)
+    assert r.status_code == 303
+
+
+def test_purgar_sesiones(client, db):
+    loguear(client)
+    loguear(client)  # la primera queda revocada
+    assert sesiones.purgar_sesiones(db) == 1
+    assert len(db.scalars(select(Sesion)).all()) == 1
+
+
+def test_config_prod_exige_https(monkeypatch):
+    import importlib
+
+    import app.core.config as config
+    monkeypatch.setenv("PORTAL_ENTORNO", "prod")
+    monkeypatch.setenv("BASE_URL", "http://portal.example.com")
+    with pytest.raises(RuntimeError, match="https"):
+        importlib.reload(config)
+    monkeypatch.setenv("BASE_URL", "https://portal.example.com")
+    recargado = importlib.reload(config)
+    assert recargado.COOKIE_SESION == "__Host-luna_sesion"
+    monkeypatch.setenv("PORTAL_ENTORNO", "dev")
+    monkeypatch.setenv("BASE_URL", "http://testserver")
+    importlib.reload(config)
+
+
 def test_cookie_inventada_no_da_sesion(client):
     client.cookies.set(COOKIE_SESION, "inventada")
     assert "Continuar con Google" in client.get("/").text

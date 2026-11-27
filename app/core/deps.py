@@ -40,11 +40,15 @@ def origen_valido(request: Request) -> bool:
 
 async def verificar_csrf(request: Request, activa: SesionActiva = Depends(requerir_sesion)) -> SesionActiva:
     """Para todo POST/PUT/DELETE con sesión: token sincronizado (form o header HTMX) + Origin propio."""
+    error = HTTPException(status_code=403, detail="Solicitud no válida. Recargá la página e intentá de nuevo.")
+    # Origin primero: un POST de otro sitio se rechaza sin parsear el cuerpo.
+    if not origen_valido(request):
+        raise error
     token = request.headers.get("x-csrf-token")
     if token is None:
         form = await request.form()
         valor = form.get("csrf_token")
         token = valor if isinstance(valor, str) else None
-    if not origen_valido(request) or not csrf_valido(activa.sesion, token):
-        raise HTTPException(status_code=403, detail="Solicitud no válida. Recargá la página e intentá de nuevo.")
+    if not csrf_valido(activa.sesion, token):
+        raise error
     return activa
