@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block contenido %}
+<section class="tarjeta">
+  <h1>Simulá tu adelanto en efectivo</h1>
+  <p class="bajada">Pagás con tu tarjeta de crédito en cuotas y recibís el efectivo por transferencia.</p>
+
+  <form class="simulador" action="/simular" method="get"
+        hx-get="/simular" hx-target="#resultado" hx-trigger="submit, input changed delay:500ms from:#efectivo, change from:#cuotas">
+    <label for="efectivo">¿Cuánto efectivo necesitás?</label>
+    <div class="campo-monto">
+      <span>$</span>
+      <input id="efectivo" name="efectivo" inputmode="numeric" autocomplete="off" required
+             placeholder="100.000" aria-describedby="ayuda-monto">
+    </div>
+    <small id="ayuda-monto">Entre ${{ monto_min | pesos }} y ${{ monto_max | pesos }}.</small>
+
+    <label for="cuotas">Cuotas en tu tarjeta</label>
+    <select id="cuotas" name="cuotas">
+      {% for n in cuotas_permitidas %}
+      <option value="{{ n }}" {% if n == 6 %}selected{% endif %}>{{ n }} {{ "cuota" if n == 1 else "cuotas" }}</option>
+      {% endfor %}
+    </select>
+
+    <button type="submit">Simular</button>
+  </form>
+
+  <div id="resultado" aria-live="polite"></div>
+</section>
+{% endblock %}

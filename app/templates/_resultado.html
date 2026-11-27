@@ -1,0 +1,29 @@
+{% if error %}
+<p class="error" role="alert">{{ error }}</p>
+{% elif sim %}
+<div class="resultado">
+  <p class="resultado-principal">
+    Recibís <strong>${{ sim.efectivo | pesos }}</strong>
+  </p>
+  <p class="resultado-principal">
+    Pagás con tu tarjeta <strong>${{ sim.total | pesos }}</strong>
+    en {{ sim.cuotas }} {{ "cuota" if sim.cuotas == 1 else "cuotas" }}
+  </p>
+  {% if sim.cuotas > 1 %}
+  <p>Cuota de referencia: ${{ sim.cuota_referencia | pesos }} + intereses de tu tarjeta.</p>
+  {% endif %}
+
+  <details>
+    <summary>¿Cómo se compone?</summary>
+    <ul>
+      <li>Efectivo que recibís: ${{ sim.efectivo | pesos }}</li>
+      <li>Comisión de Mercado Pago ({{ sim.comision_mp_tasa | porcentaje }} + IVA): ${{ sim.comision_mp_con_iva | pesos }}</li>
+      <li>Servicio de Luna: ${{ sim.margen_luna | pesos }}</li>
+    </ul>
+  </details>
+
+  <p class="aviso">
+    Valores estimados, sujetos a aprobación. Tu tarjeta puede sumar intereses según el plan de cuotas que elijas al pagar.
+  </p>
+</div>
+{% endif %}

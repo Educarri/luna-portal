@@ -1,0 +1,46 @@
+:root {
+  --fondo: #f6f5fb;
+  --superficie: #ffffff;
+  --texto: #1d1b29;
+  --texto-suave: #5b5870;
+  --acento: #4b3fb5;
+  --acento-texto: #ffffff;
+  --error: #b3261e;
+  --borde: #dcd9e8;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --fondo: #14131b;
+    --superficie: #1f1d2a;
+    --texto: #eceaf5;
+    --texto-suave: #a9a5bf;
+    --acento: #9d93ff;
+    --acento-texto: #14131b;
+    --error: #ff8a80;
+    --borde: #34314a;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  background: var(--fondo);
+  color: var(--texto);
+  line-height: 1.5;
+}
+.encabezado, .contenido, .pie { max-width: 560px; margin: 0 auto; padding: 16px; }
+.marca { font-weight: 700; font-size: 1.2rem; color: var(--acento); text-decoration: none; }
+.tarjeta { background: var(--superficie); border: 1px solid var(--borde); border-radius: 12px; padding: 20px; }
+h1 { font-size: 1.4rem; margin: 0 0 4px; }
+.bajada { color: var(--texto-suave); margin-top: 0; }
+.simulador { display: flex; flex-direction: column; gap: 6px; margin: 16px 0; }
+label { font-weight: 600; margin-top: 8px; }
+input, select, button { font: inherit; padding: 12px; border-radius: 8px; border: 1px solid var(--borde); background: var(--superficie); color: var(--texto); }
+.campo-monto { display: flex; align-items: center; gap: 8px; }
+.campo-monto input { flex: 1; min-width: 0; }
+small { color: var(--texto-suave); }
+button { margin-top: 12px; background: var(--acento); color: var(--acento-texto); border: none; font-weight: 600; cursor: pointer; }
+.resultado-principal { font-size: 1.1rem; margin: 4px 0; }
+.error { color: var(--error); font-weight: 600; }
+.aviso, .aviso-phishing { color: var(--texto-suave); font-size: 0.9rem; }
+details { margin: 12px 0; }

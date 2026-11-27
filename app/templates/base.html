@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="es-AR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block titulo %}Luna Servicios{% endblock %}</title>
+  <link rel="stylesheet" href="/static/estilos.css">
+  <script src="/static/htmx.min.js" defer></script>
+  <script src="/static/htmx-config.js" defer></script>
+</head>
+<body>
+  <header class="encabezado">
+    <a href="/" class="marca">Luna Servicios</a>
+  </header>
+  <main class="contenido">
+    {% block contenido %}{% endblock %}
+  </main>
+  <footer class="pie">
+    <p class="aviso-phishing">
+      <strong>Cuidado con las estafas:</strong> Luna nunca te pide pagos por adelantado.
+      El código QR de pago lo envía solo Luna, después de aprobar tu solicitud.
+    </p>
+  </footer>
+</body>
+</html>

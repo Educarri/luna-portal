@@ -1,0 +1,15 @@
+# Solo para desarrollo local: PostgreSQL del portal.
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: luna
+      POSTGRES_PASSWORD: luna_dev
+      POSTGRES_DB: luna_portal
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - portal_db:/var/lib/postgresql/data
+
+volumes:
+  portal_db:
