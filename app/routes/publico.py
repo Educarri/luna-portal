@@ -9,8 +9,10 @@ from fastapi.responses import HTMLResponse
 from sqlalchemy.orm import Session
 
 from app.core.config import CUOTAS_PERMITIDAS, SIM_MONTO_MAX, SIM_MONTO_MIN
-from app.core.templates import templates
+from app.core.deps import sesion_opcional
+from app.core.templates import contexto_sesion, templates
 from app.db.session import get_db
+from app.services.sesiones import SesionActiva
 from app.services.simulador import SimulacionInvalida, parsear_monto, simular
 from app.services.tarifas import tarifa_vigente
 
@@ -18,11 +20,16 @@ router = APIRouter()
 
 
 @router.get("/", response_class=HTMLResponse)
-def inicio(request: Request):
+def inicio(request: Request, activa: SesionActiva | None = Depends(sesion_opcional)):
     return templates.TemplateResponse(
         request,
         "index.html",
-        {"cuotas_permitidas": CUOTAS_PERMITIDAS, "monto_min": SIM_MONTO_MIN, "monto_max": SIM_MONTO_MAX},
+        {
+            **contexto_sesion(activa),
+            "cuotas_permitidas": CUOTAS_PERMITIDAS,
+            "monto_min": SIM_MONTO_MIN,
+            "monto_max": SIM_MONTO_MAX,
+        },
     )
 
 

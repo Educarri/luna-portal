@@ -2,6 +2,7 @@
 Configuración del portal. Todo viene de variables de entorno (.env en desarrollo).
 """
 import os
+from datetime import timedelta
 from decimal import Decimal
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -26,6 +27,25 @@ for _prefijo in ("postgres://", "postgresql://"):
     if DATABASE_URL.startswith(_prefijo):
         DATABASE_URL = "postgresql+psycopg://" + DATABASE_URL[len(_prefijo):]
         break
+
+# ── URL pública y secretos ────────────────────────────────────────────────
+BASE_URL = os.getenv("BASE_URL", "http://localhost:8000").rstrip("/")
+SECRET_KEY = os.getenv("SECRET_KEY", "")
+if len(SECRET_KEY) < 32:
+    raise RuntimeError("SECRET_KEY es obligatorio (32+ caracteres aleatorios, ver .env.example)")
+
+# ── Google OIDC ───────────────────────────────────────────────────────────
+GOOGLE_CLIENT_ID = os.getenv("GOOGLE_CLIENT_ID", "")
+GOOGLE_CLIENT_SECRET = os.getenv("GOOGLE_CLIENT_SECRET", "")
+if not GOOGLE_CLIENT_ID or not GOOGLE_CLIENT_SECRET:
+    raise RuntimeError("GOOGLE_CLIENT_ID y GOOGLE_CLIENT_SECRET son obligatorios (ver .env.example)")
+GOOGLE_REDIRECT_URI = f"{BASE_URL}/auth/callback"
+GOOGLE_ISSUERS = {"https://accounts.google.com", "accounts.google.com"}
+
+# ── Sesión ────────────────────────────────────────────────────────────────
+COOKIE_SESION = "luna_sesion"
+SESION_INACTIVIDAD = timedelta(minutes=30)
+SESION_ABSOLUTA = timedelta(hours=12)
 
 # ── Negocio ───────────────────────────────────────────────────────────────
 ZONA_HORARIA = ZoneInfo("America/Argentina/Buenos_Aires")

@@ -4,7 +4,11 @@ from decimal import Decimal
 
 # Antes de importar la app: base SQLite en memoria para los tests (producción usa PostgreSQL).
 os.environ["DATABASE_URL"] = "sqlite+pysqlite:///:memory:"
-os.environ.setdefault("PORTAL_ENTORNO", "dev")
+os.environ["PORTAL_ENTORNO"] = "dev"
+os.environ["BASE_URL"] = "http://testserver"
+os.environ["SECRET_KEY"] = "clave-de-test-" + "x" * 40
+os.environ["GOOGLE_CLIENT_ID"] = "test-client.apps.googleusercontent.com"
+os.environ["GOOGLE_CLIENT_SECRET"] = "test-secret"
 
 import pytest
 from fastapi.testclient import TestClient

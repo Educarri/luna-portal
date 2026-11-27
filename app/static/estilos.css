@@ -29,6 +29,17 @@ body {
   line-height: 1.5;
 }
 .encabezado, .contenido, .pie { max-width: 560px; margin: 0 auto; padding: 16px; }
+.encabezado { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.cuenta { display: flex; align-items: center; gap: 10px; }
+.cuenta form { margin: 0; }
+.cuenta-nombre { color: var(--texto-suave); }
+.boton-google {
+  display: inline-flex; align-items: center; gap: 10px; padding: 10px 14px;
+  background: #ffffff; color: #1f1f1f; border: 1px solid #747775; border-radius: 20px;
+  font-weight: 500; text-decoration: none;
+}
+.boton-secundario { margin: 0; padding: 8px 12px; background: transparent; color: var(--acento); border: 1px solid var(--borde); }
+.boton { display: inline-block; padding: 10px 14px; background: var(--acento); color: var(--acento-texto); border-radius: 8px; text-decoration: none; margin-right: 12px; }
 .marca { font-weight: 700; font-size: 1.2rem; color: var(--acento); text-decoration: none; }
 .tarjeta { background: var(--superficie); border: 1px solid var(--borde); border-radius: 12px; padding: 20px; }
 h1 { font-size: 1.4rem; margin: 0 0 4px; }
