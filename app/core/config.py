@@ -50,9 +50,22 @@ COOKIE_SESION = "__Host-luna_sesion" if ES_PROD else "luna_sesion"
 SESION_INACTIVIDAD = timedelta(minutes=30)
 SESION_ABSOLUTA = timedelta(hours=12)
 
+# ── Cifrado de datos personales ───────────────────────────────────────────
+# DATOS_CLAVE: clave Fernet (cifra DNI, CUIL, CBU, etc.). DATOS_HMAC_CLAVE: índice ciego para buscar duplicados.
+# Viven solo en el entorno (secretos del hosting), nunca en la base ni en git. Perderlas = perder los datos.
+DATOS_CLAVE = os.getenv("DATOS_CLAVE", "")
+DATOS_HMAC_CLAVE = os.getenv("DATOS_HMAC_CLAVE", "")
+if not DATOS_CLAVE or len(DATOS_HMAC_CLAVE) < 32:
+    raise RuntimeError("DATOS_CLAVE y DATOS_HMAC_CLAVE son obligatorios (ver .env.example)")
+
 # ── Negocio ───────────────────────────────────────────────────────────────
 ZONA_HORARIA = ZoneInfo("America/Argentina/Buenos_Aires")
 IVA = Decimal("0.21")
 CUOTAS_PERMITIDAS = (1, 3, 6, 9, 12)
 SIM_MONTO_MIN = Decimal(os.getenv("SIM_MONTO_MIN", "10000"))
 SIM_MONTO_MAX = Decimal(os.getenv("SIM_MONTO_MAX", "1000000"))
+# Máximo de efectivo para quien todavía no tuvo una solicitud aprobada (mismo DNI).
+TOPE_CLIENTE_NUEVO = Decimal(os.getenv("TOPE_CLIENTE_NUEVO", "300000"))
+EDAD_MINIMA = 18
+# Versión del texto de términos y privacidad que acepta el cliente (cambiarla cuando cambie el texto).
+TERMINOS_VERSION = "2026-11-borrador"

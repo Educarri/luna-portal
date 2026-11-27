@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block titulo %}{{ titulo }} — Luna Servicios{% endblock %}
+{% block contenido %}
+<section class="tarjeta">
+  <h1>{{ titulo }}</h1>
+  {% if mensaje %}<p>{{ mensaje }}</p>{% endif %}
+  <p>
+    {% if status == 401 %}<a class="boton" href="/auth/login">Iniciar sesión</a>{% endif %}
+    <a href="/">Volver al inicio</a>
+  </p>
+</section>
+{% endblock %}

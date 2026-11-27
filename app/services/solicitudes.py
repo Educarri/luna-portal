@@ -1,0 +1,145 @@
+"""
+Alta y consulta de solicitudes.
+"""
+import uuid
+from dataclasses import dataclass
+
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from app.core.cifrado import indice_ciego
+from app.core.config import TERMINOS_VERSION, TOPE_CLIENTE_NUEVO
+from app.models.solicitud import ESTADOS_ACTIVOS, ESTADOS_CON_HISTORIAL, Solicitud
+from app.models.tarifa import TarjetaTarifa
+from app.models.usuario import Usuario
+from app.services.sesiones import ahora
+from app.services.simulador import Simulacion, formatear_pesos
+from app.services.validaciones import DatosSolicitud
+
+
+class SolicitudRechazada(ValueError):
+    """La solicitud no se puede crear. El mensaje se muestra al cliente."""
+
+
+@dataclass(frozen=True)
+class Evidencia:
+    ip: str
+    user_agent: str
+
+
+def solicitud_activa_del_usuario(db: Session, usuario: Usuario) -> Solicitud | None:
+    return db.scalars(
+        select(Solicitud).where(Solicitud.usuario_id == usuario.id, Solicitud.estado.in_(ESTADOS_ACTIVOS))
+    ).first()
+
+
+def es_cliente_nuevo(db: Session, dni_hmac: str) -> bool:
+    return db.scalars(
+        select(Solicitud.id).where(Solicitud.dni_hmac == dni_hmac, Solicitud.estado.in_(ESTADOS_CON_HISTORIAL)).limit(1)
+    ).first() is None
+
+
+def calcular_alertas(db: Session, usuario: Usuario, dni_h: str, cbu_h: str, tel_h: str) -> list[dict]:
+    """
+    Coincidencias con otras solicitudes (cualquier estado). No rechazan: se muestran a Luna en /admin.
+    """
+    alertas: list[dict] = []
+    vistos: set[tuple[str, uuid.UUID]] = set()
+
+    def agregar(tipo: str, detalle: str, otra: Solicitud) -> None:
+        if (tipo, otra.id) not in vistos:
+            vistos.add((tipo, otra.id))
+            alertas.append({"tipo": tipo, "detalle": detalle, "solicitud_relacionada": str(otra.id)})
+
+    for otra in db.scalars(select(Solicitud).where(Solicitud.dni_hmac == dni_h, Solicitud.usuario_id != usuario.id)):
+        agregar("dni_otra_cuenta", "El mismo DNI se usó desde otra cuenta de Google", otra)
+    for otra in db.scalars(select(Solicitud).where(Solicitud.cbu_hmac == cbu_h, Solicitud.dni_hmac != dni_h)):
+        agregar("cbu_otro_dni", "El mismo CBU/CVU se usó con otro DNI", otra)
+    for otra in db.scalars(select(Solicitud).where(Solicitud.telefono_hmac == tel_h, Solicitud.dni_hmac != dni_h)):
+        agregar("telefono_otro_dni", "El mismo teléfono se usó con otro DNI", otra)
+    return alertas
+
+
+def crear_solicitud(
+    db: Session,
+    usuario: Usuario,
+    datos: DatosSolicitud,
+    sim: Simulacion,
+    tarifa: TarjetaTarifa,
+    evidencia: Evidencia,
+) -> Solicitud:
+    if solicitud_activa_del_usuario(db, usuario) is not None:
+        raise SolicitudRechazada("Ya tenés una solicitud en curso. Podés ver su estado en «Mis solicitudes».")
+
+    dni_h = indice_ciego("dni", datos.dni)
+    cbu_h = indice_ciego("cbu", datos.cbu)
+    tel_h = indice_ciego("telefono", datos.telefono)
+
+    activa_mismo_dni = db.scalars(
+        select(Solicitud.id).where(Solicitud.dni_hmac == dni_h, Solicitud.estado.in_(ESTADOS_ACTIVOS)).limit(1)
+    ).first()
+    if activa_mismo_dni is not None:
+        raise SolicitudRechazada("Ya hay una solicitud en curso con ese DNI. Si no la hiciste vos, contactá a Luna.")
+
+    if es_cliente_nuevo(db, dni_h) and sim.efectivo > TOPE_CLIENTE_NUEVO:
+        raise SolicitudRechazada(
+            f"Para tu primera solicitud el máximo es ${formatear_pesos(TOPE_CLIENTE_NUEVO)}. Volvé a simular con un monto menor."
+        )
+
+    momento = ahora()
+    solicitud = Solicitud(
+        usuario_id=usuario.id,
+        estado="enviada",
+        creada_en=momento,
+        actualizada_en=momento,
+        modalidad="tarjeta_mp",
+        efectivo=sim.efectivo,
+        cuotas=sim.cuotas,
+        total_tarjeta=sim.total,
+        comision_mp=sim.comision_mp_tasa,
+        margen=sim.margen_tasa,
+        tarifa_vigente_desde=tarifa.vigente_desde,
+        nombre=datos.nombre,
+        apellido=datos.apellido,
+        dni=datos.dni,
+        cuil=datos.cuil,
+        fecha_nacimiento=datos.fecha_nacimiento.isoformat(),
+        telefono=datos.telefono,
+        localidad=datos.localidad,
+        cbu=datos.cbu,
+        dni_hmac=dni_h,
+        cbu_hmac=cbu_h,
+        telefono_hmac=tel_h,
+        tarjeta_marca=datos.tarjeta_marca,
+        tarjeta_ultimos4=datos.tarjeta_ultimos4,
+        declaracion_titular=True,
+        terminos_version=TERMINOS_VERSION,
+        terminos_aceptados_en=momento,
+        ip_origen=evidencia.ip,
+        user_agent=evidencia.user_agent[:300],
+        alertas=calcular_alertas(db, usuario, dni_h, cbu_h, tel_h),
+    )
+    db.add(solicitud)
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        # Dos envíos simultáneos: los índices únicos parciales frenan el segundo.
+        db.rollback()
+        raise SolicitudRechazada("Ya tenés una solicitud en curso. Podés ver su estado en «Mis solicitudes».") from exc
+    return solicitud
+
+
+def solicitudes_del_usuario(db: Session, usuario: Usuario) -> list[Solicitud]:
+    return list(db.scalars(
+        select(Solicitud).where(Solicitud.usuario_id == usuario.id).order_by(Solicitud.creada_en.desc())
+    ))
+
+
+def solicitud_del_usuario(db: Session, usuario: Usuario, solicitud_id: str) -> Solicitud | None:
+    """Siempre filtrada por el usuario de la sesión: una solicitud ajena da None (→ 404)."""
+    try:
+        sid = uuid.UUID(solicitud_id)
+    except ValueError:
+        return None
+    return db.scalars(select(Solicitud).where(Solicitud.id == sid, Solicitud.usuario_id == usuario.id)).first()

@@ -23,6 +23,7 @@ from app.core.config import (
     SESION_ABSOLUTA,
 )
 from app.core.deps import verificar_csrf
+from app.core.limites import limitar_por_ip
 from app.core.templates import templates
 from app.db.session import get_db
 from app.models.usuario import Usuario
@@ -45,12 +46,26 @@ def _error(request: Request, mensaje: str, status: int = 400):
     return templates.TemplateResponse(request, "error_login.html", {"mensaje": mensaje}, status_code=status)
 
 
-@router.get("/login")
-async def login(request: Request):
+def destino_seguro(siguiente: str | None) -> str:
+    """Solo rutas internas conocidas (evita redirecciones abiertas a otros sitios)."""
+    if (
+        siguiente
+        and len(siguiente) <= 300
+        and siguiente.startswith(("/solicitud/", "/mis-solicitudes"))
+        and "\\" not in siguiente
+        and "//" not in siguiente
+    ):
+        return siguiente
+    return "/"
+
+
+@router.get("/login", dependencies=[Depends(limitar_por_ip("login", 20, 600))])
+async def login(request: Request, siguiente: str = ""):
+    request.session["siguiente"] = destino_seguro(siguiente)
     return await oauth.google.authorize_redirect(request, GOOGLE_REDIRECT_URI, prompt="select_account")
 
 
-@router.get("/callback")
+@router.get("/callback", dependencies=[Depends(limitar_por_ip("callback", 20, 600))])
 async def callback(request: Request, db: Session = Depends(get_db)):
     if request.query_params.get("error"):
         # El usuario canceló o Google rechazó el pedido.
@@ -79,10 +94,11 @@ async def callback(request: Request, db: Session = Depends(get_db)):
 
     # Siempre sesión nueva; la anterior (si había) se revoca.
     revocar_sesion(db, request.cookies.get(COOKIE_SESION))
+    siguiente = destino_seguro(request.session.get("siguiente"))
     request.session.clear()
     nuevo_token = crear_sesion(db, usuario)
 
-    respuesta = RedirectResponse("/", status_code=303)
+    respuesta = RedirectResponse(siguiente, status_code=303)
     respuesta.set_cookie(
         COOKIE_SESION,
         nuevo_token,

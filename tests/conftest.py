@@ -9,6 +9,11 @@ os.environ["BASE_URL"] = "http://testserver"
 os.environ["SECRET_KEY"] = "clave-de-test-" + "x" * 40
 os.environ["GOOGLE_CLIENT_ID"] = "test-client.apps.googleusercontent.com"
 os.environ["GOOGLE_CLIENT_SECRET"] = "test-secret"
+os.environ["DATOS_CLAVE"] = "q2vOsW7cJ9aCwqk1bE1m7cz3QJ0eV7O4m3bqvK9yJvQ="  # clave Fernet solo para tests
+os.environ["DATOS_HMAC_CLAVE"] = "hmac-de-test-" + "y" * 40
+os.environ["TOPE_CLIENTE_NUEVO"] = "300000"
+os.environ["SIM_MONTO_MIN"] = "10000"
+os.environ["SIM_MONTO_MAX"] = "1000000"
 
 import pytest
 from fastapi.testclient import TestClient
@@ -19,6 +24,14 @@ from sqlalchemy.pool import StaticPool
 from app.db.session import Base, get_db
 from app.main import app
 from app.models import TarjetaTarifa
+
+
+@pytest.fixture(autouse=True)
+def reiniciar_limites():
+    from app.core.limites import limitador
+    limitador.reiniciar()
+    yield
+    limitador.reiniciar()
 
 
 @pytest.fixture

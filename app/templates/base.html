@@ -20,6 +20,7 @@
     {% if usuario %}
     <div class="cuenta">
       <span class="cuenta-nombre">Hola, {{ (usuario.nombre or usuario.email).split(" ")[0] }}</span>
+      <a href="/mis-solicitudes">Mis solicitudes</a>
       <form action="/auth/logout" method="post">
         <input type="hidden" name="csrf_token" value="{{ csrf }}">
         <button type="submit" class="boton-secundario">Salir</button>

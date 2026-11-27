@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block titulo %}Solicitud — Luna Servicios{% endblock %}
+{% block contenido %}
+<p><a href="/mis-solicitudes">← Mis solicitudes</a></p>
+<section class="tarjeta">
+  <span class="estado estado-{{ s.estado }}">{{ s.estado_texto }}</span>
+  <h1>${{ s.efectivo | pesos }} en efectivo</h1>
+  <p>Pago con tarjeta: <strong>${{ s.total_tarjeta | pesos }}</strong> en {{ s.cuotas }} {{ "cuota" if s.cuotas == 1 else "cuotas" }}
+     ({{ marcas.get(s.tarjeta_marca, s.tarjeta_marca) }} terminada en {{ s.tarjeta_ultimos4 }}).</p>
+  <p>Enviada el {{ s.creada_en | fecha }}.</p>
+
+  {% if s.estado == "enviada" or s.estado == "en_revision" %}
+  <p class="aviso">Luna está revisando tu solicitud y te va a llamar al número que dejaste.</p>
+  {% elif s.estado == "aprobada" %}
+  <p class="exito">Tu solicitud fue aprobada. Luna se va a comunicar con vos para coordinar el pago.</p>
+  {% elif s.estado == "finalizada" %}
+  <p class="exito">¡Listo! Esta solicitud ya fue completada. Gracias por confiar en Luna. ✦</p>
+  {% elif s.estado == "rechazada" %}
+  <p class="aviso">Esta vez no pudimos aprobar tu solicitud. Podés volver a intentarlo más adelante.</p>
+  {% endif %}
+
+  <details>
+    <summary>Datos que enviaste</summary>
+    <ul>
+      <li>{{ s.nombre }} {{ s.apellido }} · DNI {{ s.dni }}</li>
+      <li>Celular terminado en {{ s.telefono[-4:] }}</li>
+      <li>{{ s.localidad }}</li>
+      <li>Cuenta para el depósito terminada en {{ s.cbu[-4:] }}</li>
+    </ul>
+  </details>
+</section>
+<p class="aviso-phishing"><strong>Recordá:</strong> Luna nunca te pide pagos por adelantado.</p>
+{% endblock %}

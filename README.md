@@ -5,8 +5,19 @@ y envían su solicitud. Contexto, alcance y reglas en [`CLAUDE.md`](CLAUDE.md).
 
 ## Estado
 - ✅ Scaffold (FastAPI + SQLAlchemy + Alembic + Jinja/HTMX), headers de seguridad.
-- ✅ Simulador público `/` con tarifas por cuotas en `tarjeta_tarifa` (4,40 % + IVA MP, 15 % Luna).
-- ⏳ Login con Google, solicitud, mis solicitudes, `/admin`, aviso por mail, API de integración v0.
+- ✅ Landing y simulador público `/` con tarifas por cuotas en `tarjeta_tarifa` (4,40 % + IVA MP, 15 % Luna).
+- ✅ Login con Google (OIDC + PKCE), sesión en servidor, CSRF.
+- ✅ Solicitud (`/solicitud/nueva`): validación de DNI/CUIL/CBU/celular/edad, una activa por DNI y por usuario,
+  tope de $300.000 para clientes nuevos, alertas de coincidencias, evidencia de aceptación, datos personales cifrados.
+- ✅ "Mis solicitudes" (`/mis-solicitudes`) y términos/privacidad en borrador (`/terminos`).
+- ✅ Límite de intentos en simulador, login y envío (en memoria: un solo proceso; para varios, pasar a Redis/base).
+- ⏳ `/admin` para Luna, aviso por mail, API de integración v0.
+
+Estados de una solicitud: `enviada` → `en_revision` → `aprobada` → `finalizada` (cobrada y desembolsada), o `rechazada`.
+Activas (bloquean otra del mismo DNI/usuario): enviada, en_revision, aprobada.
+
+**Claves**: `DATOS_CLAVE` y `DATOS_HMAC_CLAVE` cifran los datos personales. Si se pierden, los datos no se pueden leer:
+guardarlas en un gestor de contraseñas y, en producción, como secretos del hosting.
 
 ## Desarrollo (Windows, Git Bash)
 ```bash

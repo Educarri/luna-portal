@@ -1,11 +1,23 @@
+from datetime import datetime, timezone
+
 from fastapi.templating import Jinja2Templates
 
-from app.core.config import BASE_DIR
+from app.core.config import BASE_DIR, ZONA_HORARIA
 from app.services.simulador import formatear_pesos
 
 templates = Jinja2Templates(directory=str(BASE_DIR / "templates"))
 templates.env.autoescape = True  # nunca desactivar: los datos los carga el público
 templates.env.filters["pesos"] = formatear_pesos
+
+
+def _fecha(dt: datetime) -> str:
+    """dd/mm/aaaa en hora argentina (en la base todo está en UTC)."""
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(ZONA_HORARIA).strftime("%d/%m/%Y")
+
+
+templates.env.filters["fecha"] = _fecha
 def contexto_sesion(activa) -> dict:
     """Lo que base.html necesita para el encabezado: usuario logueado y token CSRF."""
     if activa is None:

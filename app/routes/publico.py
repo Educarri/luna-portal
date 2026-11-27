@@ -8,7 +8,8 @@ from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import HTMLResponse
 from sqlalchemy.orm import Session
 
-from app.core.config import CUOTAS_PERMITIDAS, SIM_MONTO_MAX, SIM_MONTO_MIN
+from app.core.config import CUOTAS_PERMITIDAS, SIM_MONTO_MAX, SIM_MONTO_MIN, TERMINOS_VERSION
+from app.core.limites import limitar_por_ip
 from app.core.deps import sesion_opcional
 from app.core.templates import contexto_sesion, templates
 from app.db.session import get_db
@@ -33,7 +34,18 @@ def inicio(request: Request, activa: SesionActiva | None = Depends(sesion_opcion
     )
 
 
-@router.get("/simular", response_class=HTMLResponse)
+@router.get("/terminos", response_class=HTMLResponse)
+def terminos(request: Request, activa: SesionActiva | None = Depends(sesion_opcional)):
+    return templates.TemplateResponse(
+        request, "terminos.html", {**contexto_sesion(activa), "version": TERMINOS_VERSION}
+    )
+
+
+@router.get(
+    "/simular",
+    response_class=HTMLResponse,
+    dependencies=[Depends(limitar_por_ip("simular", 60, 60))],
+)
 def simular_fragmento(
     request: Request,
     efectivo: str = Query("", max_length=20),

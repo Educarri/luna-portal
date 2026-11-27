@@ -172,6 +172,36 @@ summary { cursor: pointer; font-weight: 600; color: var(--violeta); }
 
 /* ── Páginas simples (error, etc.) ─────────────────────────────────────── */
 .contenido { padding-top: 24px; padding-bottom: 40px; }
+.contenido > .tarjeta + .tarjeta { margin-top: 16px; }
+
+/* ── Formulario de solicitud ───────────────────────────────────────────── */
+.resumen .resultado-principal { margin: 2px 0; }
+.formulario { display: flex; flex-direction: column; gap: 4px; }
+fieldset { border: 1px solid var(--borde); border-radius: 12px; padding: 12px 16px 16px; margin: 12px 0 4px; }
+legend { font-family: var(--titulos); font-weight: 700; padding: 0 6px; color: var(--violeta); }
+.campo { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; }
+.campo label { margin-top: 0; }
+.con-error input, .con-error select { border-color: var(--error); border-width: 2px; }
+.check { display: flex; gap: 10px; align-items: flex-start; margin-top: 14px; }
+.check input { width: 22px; height: 22px; flex: none; margin-top: 2px; accent-color: var(--violeta); }
+.check label { margin: 0; font-weight: 500; }
+.formulario button { margin-top: 16px; }
+.alerta, .exito { border-radius: 10px; padding: 12px 16px; }
+.alerta { background: var(--lavanda); border-left: 4px solid var(--oro); }
+.exito { background: var(--lavanda); border-left: 4px solid var(--violeta); }
+p.error.alerta { border-left-color: var(--error); }
+
+/* ── Mis solicitudes ───────────────────────────────────────────────────── */
+.lista-solicitudes { list-style: none; padding: 0; margin: 16px 0; display: flex; flex-direction: column; gap: 12px; }
+.solicitud-item { padding: 0; }
+.solicitud-item a { display: flex; flex-direction: column; gap: 4px; padding: 18px 20px; color: var(--texto); text-decoration: none; }
+.estado {
+  display: inline-block; align-self: flex-start; padding: 2px 10px; border-radius: 999px;
+  font-size: 0.85rem; font-weight: 700; background: var(--lavanda); color: var(--violeta);
+}
+.estado-aprobada { background: var(--oro); color: var(--sobre-oro); }
+.estado-rechazada { background: var(--borde); color: var(--texto); }
+.legal-texto li { margin-bottom: 10px; }
 
 /* ── Escritorio ────────────────────────────────────────────────────────── */
 @media (min-width: 760px) {

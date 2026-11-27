@@ -1,0 +1,74 @@
+{% extends "base.html" %}
+{% block titulo %}Tu solicitud — Luna Servicios{% endblock %}
+{% block contenido %}
+<section class="tarjeta resumen">
+  <span class="etiqueta">Tu simulación</span>
+  <p class="resultado-principal">Recibís <strong>${{ sim.efectivo | pesos }}</strong></p>
+  <p class="resultado-principal">Pagás con tu tarjeta <strong>${{ sim.total | pesos }}</strong>
+    en {{ sim.cuotas }} {{ "cuota" if sim.cuotas == 1 else "cuotas" }}</p>
+  <p class="aviso">Tu tarjeta puede sumar intereses según el plan de cuotas. <a href="/#simulador">Cambiar monto o cuotas</a></p>
+</section>
+
+<section class="tarjeta">
+  <h1>Completá tus datos</h1>
+  <p class="bajada">Usamos estos datos solo para evaluar tu solicitud y transferirte el dinero. Los guardamos cifrados.</p>
+
+  {% if error_general %}<p class="error alerta" role="alert">{{ error_general }}</p>{% endif %}
+
+  <form class="formulario" action="/solicitud" method="post" novalidate>
+    <input type="hidden" name="csrf_token" value="{{ csrf }}">
+    <input type="hidden" name="efectivo" value="{{ sim.efectivo | int }}">
+    <input type="hidden" name="cuotas" value="{{ sim.cuotas }}">
+
+    <fieldset>
+      <legend>Tus datos (como figuran en el DNI)</legend>
+      {% with campo="nombre", etiqueta="Nombre", extra={"autocomplete": "given-name", "maxlength": "80", "required": "required"} %}{% include "_campo.html" %}{% endwith %}
+      {% with campo="apellido", etiqueta="Apellido", extra={"autocomplete": "family-name", "maxlength": "80", "required": "required"} %}{% include "_campo.html" %}{% endwith %}
+      {% with campo="dni", etiqueta="DNI", extra={"inputmode": "numeric", "maxlength": "10", "required": "required"}, ayuda="Sin puntos, por ejemplo 30123456." %}{% include "_campo.html" %}{% endwith %}
+      {% with campo="cuil", etiqueta="CUIL", extra={"inputmode": "numeric", "maxlength": "13", "required": "required"}, ayuda="11 números. Lo encontrás en tu recibo de sueldo o en ANSES." %}{% include "_campo.html" %}{% endwith %}
+      {% with campo="fecha_nacimiento", etiqueta="Fecha de nacimiento", tipo="date", extra={"max": hoy, "required": "required"} %}{% include "_campo.html" %}{% endwith %}
+    </fieldset>
+
+    <fieldset>
+      <legend>Contacto</legend>
+      {% with campo="telefono", etiqueta="Celular", tipo="tel", extra={"autocomplete": "tel", "maxlength": "25", "required": "required"}, ayuda="Con código de área. Luna te va a llamar a este número." %}{% include "_campo.html" %}{% endwith %}
+      {% with campo="localidad", etiqueta="Localidad y provincia", extra={"autocomplete": "address-level2", "maxlength": "120", "required": "required"}, ayuda="Por ejemplo: La Plata, Buenos Aires." %}{% include "_campo.html" %}{% endwith %}
+    </fieldset>
+
+    <fieldset>
+      <legend>Dónde recibís el dinero</legend>
+      {% with campo="cbu", etiqueta="CBU o CVU", extra={"inputmode": "numeric", "maxlength": "26", "required": "required"}, ayuda="22 números, de una cuenta a tu nombre (banco o billetera virtual)." %}{% include "_campo.html" %}{% endwith %}
+    </fieldset>
+
+    <fieldset>
+      <legend>Tu tarjeta de crédito</legend>
+      <div class="campo{% if errores.get('tarjeta_marca') %} con-error{% endif %}">
+        <label for="tarjeta_marca">Marca</label>
+        <select id="tarjeta_marca" name="tarjeta_marca" required>
+          <option value="">Elegí una opción</option>
+          {% for clave, nombre in marcas.items() %}
+          <option value="{{ clave }}" {% if valores.get('tarjeta_marca') == clave %}selected{% endif %}>{{ nombre }}</option>
+          {% endfor %}
+        </select>
+        {% if errores.get('tarjeta_marca') %}<small class="error">{{ errores['tarjeta_marca'] }}</small>{% endif %}
+      </div>
+      {% with campo="tarjeta_ultimos4", etiqueta="Últimos 4 números", extra={"inputmode": "numeric", "maxlength": "4", "autocomplete": "off", "required": "required"}, ayuda="Nunca te vamos a pedir el número completo ni el código de seguridad." %}{% include "_campo.html" %}{% endwith %}
+    </fieldset>
+
+    <div class="check{% if errores.get('declaracion_titular') %} con-error{% endif %}">
+      <input type="checkbox" id="declaracion_titular" name="declaracion_titular" value="si" {% if valores.get('declaracion_titular') == 'si' %}checked{% endif %}>
+      <label for="declaracion_titular">Declaro que la tarjeta, el DNI y la cuenta donde voy a recibir el dinero están a mi nombre.</label>
+    </div>
+    {% if errores.get('declaracion_titular') %}<small class="error">{{ errores['declaracion_titular'] }}</small>{% endif %}
+
+    <div class="check{% if errores.get('acepta_terminos') %} con-error{% endif %}">
+      <input type="checkbox" id="acepta_terminos" name="acepta_terminos" value="si" {% if valores.get('acepta_terminos') == 'si' %}checked{% endif %}>
+      <label for="acepta_terminos">Acepto los <a href="/terminos" target="_blank" rel="noopener">términos y la política de privacidad</a>.</label>
+    </div>
+    {% if errores.get('acepta_terminos') %}<small class="error">{{ errores['acepta_terminos'] }}</small>{% endif %}
+
+    <button type="submit" class="boton-oro">Enviar solicitud</button>
+    <p class="aviso">Enviar la solicitud no tiene costo ni te compromete. Luna la revisa y se comunica con vos.</p>
+  </form>
+</section>
+{% endblock %}

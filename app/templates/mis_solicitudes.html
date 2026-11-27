@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block titulo %}Mis solicitudes — Luna Servicios{% endblock %}
+{% block contenido %}
+<h1>Mis solicitudes</h1>
+
+{% if aviso == "enviada" %}
+<p class="exito" role="status"><strong>¡Recibimos tu solicitud!</strong> Luna la va a revisar y se va a comunicar con vos por teléfono. ✦</p>
+{% elif aviso == "en_curso" %}
+<p class="alerta" role="status">Ya tenés una solicitud en curso. Cuando termine, vas a poder hacer una nueva.</p>
+{% endif %}
+
+{% if solicitudes %}
+<ul class="lista-solicitudes">
+  {% for s in solicitudes %}
+  <li class="tarjeta solicitud-item">
+    <a href="/mis-solicitudes/{{ s.id }}">
+      <span class="estado estado-{{ s.estado }}">{{ s.estado_texto }}</span>
+      <strong>${{ s.efectivo | pesos }}</strong> en efectivo · {{ s.cuotas }} {{ "cuota" if s.cuotas == 1 else "cuotas" }}
+      <small>Enviada el {{ s.creada_en | fecha }}</small>
+    </a>
+  </li>
+  {% endfor %}
+</ul>
+{% else %}
+<section class="tarjeta">
+  <p>Todavía no enviaste ninguna solicitud.</p>
+  <a class="boton boton-oro" href="/#simulador">Simulá tu adelanto</a>
+</section>
+{% endif %}
+{% endblock %}

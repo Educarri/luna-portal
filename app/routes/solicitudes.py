@@ -1,0 +1,161 @@
+"""
+Solicitud de adelanto ("carrito") y "Mis solicitudes". Todo requiere sesión.
+"""
+from decimal import Decimal
+from urllib.parse import quote
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import HTMLResponse, RedirectResponse
+from sqlalchemy.orm import Session
+
+from app.core.config import CUOTAS_PERMITIDAS, TOPE_CLIENTE_NUEVO
+from app.core.deps import sesion_opcional, verificar_csrf
+from app.core.limites import exigir_limite, ip_cliente, limitar_por_ip
+from app.core.templates import contexto_sesion, templates
+from app.db.session import get_db
+from app.models.tarifa import TarjetaTarifa
+from app.services.sesiones import SesionActiva
+from app.services.simulador import Simulacion, SimulacionInvalida, formatear_pesos, parsear_monto, simular
+from app.services.solicitudes import (
+    Evidencia,
+    SolicitudRechazada,
+    crear_solicitud,
+    solicitud_activa_del_usuario,
+    solicitud_del_usuario,
+    solicitudes_del_usuario,
+)
+from app.services.tarifas import hoy_argentina, tarifa_vigente
+from app.services.validaciones import MARCAS_TARJETA, validar_formulario
+
+router = APIRouter()
+
+CAMPOS_FORM = ("nombre", "apellido", "dni", "cuil", "fecha_nacimiento", "telefono", "localidad", "cbu",
+               "tarjeta_marca", "tarjeta_ultimos4", "declaracion_titular", "acepta_terminos")
+
+
+def _al_login(request: Request) -> RedirectResponse:
+    destino = request.url.path + (f"?{request.url.query}" if request.url.query else "")
+    return RedirectResponse(f"/auth/login?siguiente={quote(destino, safe='')}", status_code=303)
+
+
+def _simulacion(db: Session, efectivo: str, cuotas: str) -> tuple[Simulacion, TarjetaTarifa]:
+    """Recalcula en el servidor (nunca se confía en montos que manda el navegador)."""
+    monto = parsear_monto(efectivo)
+    if not cuotas.isdigit() or int(cuotas) not in CUOTAS_PERMITIDAS:
+        raise SimulacionInvalida("Elegí una cantidad de cuotas válida.")
+    tarifa = tarifa_vigente(db, int(cuotas))
+    if tarifa is None:
+        raise SimulacionInvalida("Por ahora no hay tarifas cargadas para esa opción.")
+    return simular(monto, int(cuotas), Decimal(tarifa.comision_mp), Decimal(tarifa.margen)), tarifa
+
+
+def _render_form(request, activa, sim, valores=None, errores=None, error_general=None, status=200):
+    return templates.TemplateResponse(
+        request,
+        "solicitud_nueva.html",
+        {
+            **contexto_sesion(activa),
+            "sim": sim,
+            "valores": valores or {},
+            "errores": errores or {},
+            "error_general": error_general,
+            "marcas": MARCAS_TARJETA,
+            "tope": TOPE_CLIENTE_NUEVO,
+            "hoy": hoy_argentina().isoformat(),
+        },
+        status_code=status,
+    )
+
+
+@router.get("/solicitud/nueva", response_class=HTMLResponse)
+def nueva(
+    request: Request,
+    efectivo: str = "",
+    cuotas: str = "",
+    activa: SesionActiva | None = Depends(sesion_opcional),
+    db: Session = Depends(get_db),
+):
+    if activa is None:
+        return _al_login(request)
+    if solicitud_activa_del_usuario(db, activa.usuario) is not None:
+        return RedirectResponse("/mis-solicitudes?aviso=en_curso", status_code=303)
+    try:
+        sim, _ = _simulacion(db, efectivo[:20], cuotas[:3])
+    except SimulacionInvalida:
+        return RedirectResponse("/#simulador", status_code=303)
+    error = None
+    if sim.efectivo > TOPE_CLIENTE_NUEVO:
+        # Aviso temprano; la regla real (por DNI) se aplica al enviar.
+        error = (f"Para tu primera solicitud el máximo es ${formatear_pesos(TOPE_CLIENTE_NUEVO)}. "
+                 "Si ya sos cliente de Luna, podés continuar.")
+    return _render_form(request, activa, sim, error_general=error)
+
+
+@router.post(
+    "/solicitud",
+    response_class=HTMLResponse,
+    dependencies=[Depends(limitar_por_ip("solicitud-ip", 30, 3600))],
+)
+async def enviar(
+    request: Request,
+    activa: SesionActiva = Depends(verificar_csrf),
+    db: Session = Depends(get_db),
+):
+    exigir_limite(f"solicitud-usuario:{activa.usuario.id}", 20, 3600)
+    form = await request.form()
+    valores = {c: str(form.get(c, ""))[:200] for c in CAMPOS_FORM}
+    try:
+        sim, tarifa = _simulacion(db, str(form.get("efectivo", ""))[:20], str(form.get("cuotas", ""))[:3])
+    except SimulacionInvalida:
+        return RedirectResponse("/#simulador", status_code=303)
+
+    datos, errores = validar_formulario(valores, hoy_argentina())
+    if datos is None:
+        return _render_form(request, activa, sim, valores, errores,
+                            error_general="Revisá los datos marcados.", status=422)
+    try:
+        crear_solicitud(
+            db, activa.usuario, datos, sim, tarifa,
+            Evidencia(ip=ip_cliente(request), user_agent=request.headers.get("user-agent", "")),
+        )
+    except SolicitudRechazada as exc:
+        return _render_form(request, activa, sim, valores, error_general=str(exc), status=409)
+    return RedirectResponse("/mis-solicitudes?aviso=enviada", status_code=303)
+
+
+@router.get("/mis-solicitudes", response_class=HTMLResponse)
+def mis_solicitudes(
+    request: Request,
+    aviso: str = "",
+    activa: SesionActiva | None = Depends(sesion_opcional),
+    db: Session = Depends(get_db),
+):
+    if activa is None:
+        return _al_login(request)
+    return templates.TemplateResponse(
+        request,
+        "mis_solicitudes.html",
+        {
+            **contexto_sesion(activa),
+            "solicitudes": solicitudes_del_usuario(db, activa.usuario),
+            "aviso": aviso if aviso in {"enviada", "en_curso"} else None,
+        },
+    )
+
+
+@router.get("/mis-solicitudes/{solicitud_id}", response_class=HTMLResponse)
+def detalle(
+    request: Request,
+    solicitud_id: str,
+    activa: SesionActiva | None = Depends(sesion_opcional),
+    db: Session = Depends(get_db),
+):
+    if activa is None:
+        return _al_login(request)
+    solicitud = solicitud_del_usuario(db, activa.usuario, solicitud_id[:40])
+    if solicitud is None:
+        raise HTTPException(status_code=404, detail="No encontramos esa solicitud.")
+    return templates.TemplateResponse(
+        request, "solicitud_detalle.html", {**contexto_sesion(activa), "s": solicitud, "marcas": MARCAS_TARJETA}
+    )
+

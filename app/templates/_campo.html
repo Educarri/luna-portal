@@ -1,0 +1,9 @@
+{# Uso: {% with campo="dni", etiqueta="DNI", tipo="text", extra={...}, ayuda="..." %}{% include "_campo.html" %}{% endwith %} #}
+<div class="campo{% if errores.get(campo) %} con-error{% endif %}">
+  <label for="{{ campo }}">{{ etiqueta }}</label>
+  <input id="{{ campo }}" name="{{ campo }}" type="{{ tipo or 'text' }}" value="{{ valores.get(campo, '') }}"
+         {% for k, v in (extra or {}).items() %}{{ k }}="{{ v }}" {% endfor %}
+         {% if errores.get(campo) %}aria-invalid="true" aria-describedby="err-{{ campo }}"{% elif ayuda %}aria-describedby="ayuda-{{ campo }}"{% endif %}>
+  {% if errores.get(campo) %}<small class="error" id="err-{{ campo }}">{{ errores[campo] }}</small>
+  {% elif ayuda %}<small id="ayuda-{{ campo }}">{{ ayuda }}</small>{% endif %}
+</div>
