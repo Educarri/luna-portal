@@ -1,29 +1,148 @@
 {% extends "base.html" %}
-{% block contenido %}
-<section class="tarjeta">
-  <h1>Simulá tu adelanto en efectivo</h1>
-  <p class="bajada">Pagás con tu tarjeta de crédito en cuotas y recibís el efectivo por transferencia.</p>
-
-  <form class="simulador" action="/simular" method="get"
-        hx-get="/simular" hx-target="#resultado" hx-trigger="submit, input changed delay:500ms from:#efectivo, change from:#cuotas">
-    <label for="efectivo">¿Cuánto efectivo necesitás?</label>
-    <div class="campo-monto">
-      <span>$</span>
-      <input id="efectivo" name="efectivo" inputmode="numeric" autocomplete="off" required
-             placeholder="100.000" aria-describedby="ayuda-monto">
+{% block cuerpo %}
+<main>
+  <!-- ── Hero ─────────────────────────────────────────────────────────── -->
+  <section class="hero">
+    <div class="ancho hero-grilla">
+      <div>
+        <span class="etiqueta">✦ Atención personal, de persona a persona</span>
+        <h1>El efectivo que necesitás, con la tranquilidad que merecés</h1>
+        <p class="bajada">
+          Pagás con tu tarjeta de crédito en cuotas y recibís el dinero por transferencia en tu cuenta.
+          Sabés cuánto vas a pagar antes de empezar.
+        </p>
+        <div class="hero-acciones">
+          <a href="#simulador" class="boton boton-oro">Simulá tu adelanto</a>
+          {% if not usuario %}{% include "_boton_google.html" %}{% endif %}
+        </div>
+      </div>
+      <svg class="hero-arte" viewBox="0 0 320 300" role="img" aria-label="Luna creciente dorada entre estrellas">
+        <circle class="halo" cx="160" cy="150" r="130"/>
+        <path class="luna" d="M190 48a104 104 0 1 0 72 152 84 84 0 1 1-72-152z"/>
+        <path class="estrella" d="M262 62l5 13 13 5-13 5-5 13-5-13-13-5 13-5z"/>
+        <path class="estrella" d="M70 214l4 10 10 4-10 4-4 10-4-10-10-4 10-4z"/>
+        <path class="estrella" d="M250 236l3 8 8 3-8 3-3 8-3-8-8-3 8-3z"/>
+        <circle class="estrella-suave" cx="56" cy="78" r="4"/>
+        <circle class="estrella-suave" cx="286" cy="150" r="3"/>
+        <circle class="estrella-suave" cx="120" cy="268" r="3"/>
+      </svg>
     </div>
-    <small id="ayuda-monto">Entre ${{ monto_min | pesos }} y ${{ monto_max | pesos }}.</small>
+  </section>
 
-    <label for="cuotas">Cuotas en tu tarjeta</label>
-    <select id="cuotas" name="cuotas">
-      {% for n in cuotas_permitidas %}
-      <option value="{{ n }}" {% if n == 6 %}selected{% endif %}>{{ n }} {{ "cuota" if n == 1 else "cuotas" }}</option>
-      {% endfor %}
-    </select>
+  <!-- ── Cómo funciona ────────────────────────────────────────────────── -->
+  <section id="como-funciona">
+    <div class="ancho">
+      <div class="titulo-seccion">
+        <h2>Cómo funciona</h2>
+        <p>Tres pasos simples, sin vueltas.</p>
+      </div>
+      <ol class="pasos">
+        <li class="paso">
+          <h3>Simulá</h3>
+          <p>Elegí cuánto efectivo necesitás y en cuántas cuotas querés pagarlo con tu tarjeta.</p>
+        </li>
+        <li class="paso">
+          <h3>Enviá tu solicitud</h3>
+          <p>Entrá con tu cuenta de Google y completá tus datos. Luna la revisa y se comunica con vos.</p>
+        </li>
+        <li class="paso">
+          <h3>Recibí tu efectivo</h3>
+          <p>Pagás con tu tarjeta el QR que te envía Luna y, una vez acreditado, te transferimos a tu cuenta.</p>
+        </li>
+      </ol>
+    </div>
+  </section>
 
-    <button type="submit">Simular</button>
-  </form>
+  <!-- ── Simulador ────────────────────────────────────────────────────── -->
+  <section id="simulador" class="seccion-simulador">
+    <div class="angosto">
+      <div class="tarjeta">
+        <h2>Simulá tu adelanto en efectivo</h2>
+        <p class="bajada">Sin compromiso y sin dejar tus datos.</p>
 
-  <div id="resultado" aria-live="polite"></div>
-</section>
+        <form class="simulador" action="/simular" method="get"
+              hx-get="/simular" hx-target="#resultado"
+              hx-trigger="submit, input changed delay:500ms from:#efectivo, change from:#cuotas">
+          <label for="efectivo">¿Cuánto efectivo necesitás?</label>
+          <div class="campo-monto">
+            <span>$</span>
+            <input id="efectivo" name="efectivo" inputmode="numeric" autocomplete="off" required
+                   placeholder="100.000" aria-describedby="ayuda-monto">
+          </div>
+          <small id="ayuda-monto">Entre ${{ monto_min | pesos }} y ${{ monto_max | pesos }}.</small>
+
+          <label for="cuotas">Cuotas en tu tarjeta</label>
+          <select id="cuotas" name="cuotas">
+            {% for n in cuotas_permitidas %}
+            <option value="{{ n }}" {% if n == 6 %}selected{% endif %}>{{ n }} {{ "cuota" if n == 1 else "cuotas" }}</option>
+            {% endfor %}
+          </select>
+
+          <button type="submit">Simular</button>
+        </form>
+
+        <div id="resultado" aria-live="polite"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ── Por qué Luna ─────────────────────────────────────────────────── -->
+  <section>
+    <div class="ancho">
+      <div class="titulo-seccion">
+        <h2>Por qué elegir a Luna</h2>
+        <p>Porque detrás de cada pedido hay una persona y un proyecto.</p>
+      </div>
+      <div class="beneficios">
+        <div class="beneficio">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 21s-7-4.4-9.3-9A5.3 5.3 0 0 1 12 6.6 5.3 5.3 0 0 1 21.3 12C19 16.6 12 21 12 21z"/></svg>
+          <div><h3>Atención cercana</h3><p>Hablás con Luna, no con un robot. Te acompaña en todo el proceso.</p></div>
+        </div>
+        <div class="beneficio">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.5 2.5L16 9.5"/></svg>
+          <div><h3>Valores claros</h3><p>El simulador te muestra cuánto recibís y cuánto pagás, sin letra chica.</p></div>
+        </div>
+        <div class="beneficio">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18M7 15h4"/></svg>
+          <div><h3>En tu cuenta</h3><p>El efectivo llega por transferencia a tu cuenta bancaria o billetera virtual, a tu nombre.</p></div>
+        </div>
+        <div class="beneficio">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6z"/><path d="M9 12l2 2 4-4"/></svg>
+          <div><h3>Tus datos, cuidados</h3><p>Pedimos solo lo necesario y lo protegemos según la Ley 25.326.</p></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ── Preguntas frecuentes ─────────────────────────────────────────── -->
+  <section class="preguntas">
+    <div class="angosto">
+      <div class="titulo-seccion"><h2>Preguntas frecuentes</h2></div>
+      <details>
+        <summary>¿Qué necesito?</summary>
+        <p>Una tarjeta de crédito a tu nombre, tu DNI y una cuenta bancaria o billetera virtual también a tu nombre.</p>
+      </details>
+      <details>
+        <summary>¿Cuándo recibo el dinero?</summary>
+        <p>Una vez que tu pago con tarjeta queda acreditado, Luna te transfiere el efectivo a tu cuenta.</p>
+      </details>
+      <details>
+        <summary>¿Mi tarjeta me cobra intereses?</summary>
+        <p>Depende del plan de cuotas que elijas al pagar y de tu banco. El simulador te muestra el total del pago; los intereses de la tarjeta los define tu banco.</p>
+      </details>
+      <details>
+        <summary>¿Luna me puede pedir un pago por adelantado?</summary>
+        <p>No, nunca. Si alguien te pide un adelanto o te manda un QR sin que hayas hablado con Luna, no pagues y avisanos.</p>
+      </details>
+    </div>
+  </section>
+
+  <!-- ── Cierre ───────────────────────────────────────────────────────── -->
+  <section class="cierre">
+    <div class="angosto">
+      <p class="frase"><span>✦</span> Que la abundancia te acompañe en cada proyecto <span>✦</span></p>
+      <a href="#simulador" class="boton">Empezá tu simulación</a>
+    </div>
+  </section>
+</main>
 {% endblock %}
