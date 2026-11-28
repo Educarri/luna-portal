@@ -26,8 +26,9 @@ ESTADOS = {
     "finalizada": "Finalizada",  # cobrada y desembolsada: cierra la solicitud
 }
 ESTADOS_ACTIVOS = ("enviada", "en_revision", "aprobada")
-# Estados que cuentan como "ya fue cliente" (levantan el tope de cliente nuevo).
-ESTADOS_CON_HISTORIAL = ("aprobada", "finalizada")
+# Estados que cuentan como "ya fue cliente" (alertas de /admin). Una aprobada todavía no se cobró ni se
+# desembolsó, así que no cuenta. El tope ya no depende de esto: es de la cuenta y lo fija Luna (piloto).
+ESTADOS_CON_HISTORIAL = ("finalizada",)
 _FILTRO_ACTIVAS = text("estado IN ('enviada', 'en_revision', 'aprobada')")
 
 

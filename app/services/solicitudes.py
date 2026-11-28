@@ -9,13 +9,14 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.cifrado import indice_ciego
-from app.core.config import TERMINOS_VERSION, TOPE_CLIENTE_NUEVO
-from app.models.solicitud import ESTADOS_ACTIVOS, ESTADOS_CON_HISTORIAL, Solicitud
+from app.core.config import TERMINOS_VERSION
+from app.models.solicitud import ESTADOS_ACTIVOS, Solicitud
 from app.models.tarifa import TarjetaTarifa
 from app.models.invitacion import Invitacion
 from app.models.usuario import Usuario
 from app.services.sesiones import ahora
 from app.services.simulador import Simulacion, formatear_pesos
+from app.services.intentos import registrar_intento
 from app.services.invitaciones import invitacion_de
 from app.services.validaciones import DatosSolicitud, limpiar_user_agent, nombres_coinciden
 
@@ -36,10 +37,8 @@ def solicitud_activa_del_usuario(db: Session, usuario: Usuario) -> Solicitud | N
     ).first()
 
 
-def es_cliente_nuevo(db: Session, dni_hmac: str) -> bool:
-    return db.scalars(
-        select(Solicitud.id).where(Solicitud.dni_hmac == dni_hmac, Solicitud.estado.in_(ESTADOS_CON_HISTORIAL)).limit(1)
-    ).first() is None
+def mensaje_tope(tope) -> str:
+    return f"Tu monto máximo es ${formatear_pesos(tope)}. Volvé a simular con un monto menor."
 
 
 def calcular_alertas(db: Session, usuario: Usuario, datos: DatosSolicitud, invitacion: Invitacion | None,
@@ -94,10 +93,10 @@ def crear_solicitud(
     if activa_mismo_dni is not None:
         raise SolicitudRechazada("Ya hay una solicitud en curso con ese DNI. Si no la hiciste vos, contactá a Luna.")
 
-    if es_cliente_nuevo(db, dni_h) and sim.efectivo > TOPE_CLIENTE_NUEVO:
-        raise SolicitudRechazada(
-            f"Para tu primera solicitud el máximo es ${formatear_pesos(TOPE_CLIENTE_NUEVO)}. Volvé a simular con un monto menor."
-        )
+    # Tope de la cuenta (lo fija Luna en la invitación), no del DNI: el DNI de un buen cliente no lo levanta.
+    if usuario.tope_efectivo is None or sim.efectivo > usuario.tope_efectivo:
+        registrar_intento(db, usuario, "supera_tope", evidencia.ip, cuil_hmac=cuil_h, cbu_hmac=cbu_h)
+        raise SolicitudRechazada(mensaje_tope(usuario.tope_efectivo or 0))
 
     momento = ahora()
     solicitud = Solicitud(

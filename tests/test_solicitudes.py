@@ -6,7 +6,7 @@ import pytest
 from sqlalchemy import select, text
 
 from app.core.config import COOKIE_SESION
-from app.models import Sesion, Solicitud, Usuario
+from app.models import IntentoRechazado, Sesion, Solicitud, Usuario
 from tests.ayudas import habilitar, usuario_de_la_sesion
 from tests.test_auth import loguear
 from tests.test_validaciones import FORM_OK
@@ -121,28 +121,54 @@ def test_errores_de_validacion_se_muestran(logueado, db):
     assert db.scalars(select(Solicitud)).first() is None
 
 
-def test_tope_cliente_nuevo(logueado, db):
+# ── F3: tope por cuenta ───────────────────────────────────────────────────
+def test_tope_de_la_cuenta(logueado, db):
+    """La cuenta de `logueado` se habilitó con una invitación de tope $300.000."""
     r = logueado.get("/solicitud/nueva?efectivo=500000&cuotas=6")
-    assert "máximo es $300.000" in r.text
+    assert "Tu monto máximo es $300.000" in r.text
     r = enviar(logueado, db, efectivo="500000")
-    assert r.status_code == 409 and "máximo es $300.000" in r.text
+    assert r.status_code == 409 and "Tu monto máximo es $300.000" in r.text
     assert db.scalars(select(Solicitud)).first() is None
+    intento = db.scalars(select(IntentoRechazado)).one()
+    assert intento.motivo == "supera_tope" and intento.cuil_hmac and intento.cbu_hmac
     assert enviar(logueado, db, efectivo="300000").status_code == 303
 
 
-def test_cliente_con_historial_no_tiene_tope(logueado, db):
-    enviar(logueado, db)
-    s = db.scalars(select(Solicitud)).one()
-    s.estado = "finalizada"  # cobrada y desembolsada
+def test_ningun_texto_revela_si_un_dni_fue_cliente(logueado, db):
+    for pagina in (logueado.get("/solicitud/nueva?efectivo=500000&cuotas=6").text, enviar(logueado, db, efectivo="500000").text):
+        assert "primera solicitud" not in pagina and "ya sos cliente" not in pagina.lower()
+
+
+def test_el_tope_lo_cambia_luna_y_vale_en_el_acto(logueado, db):
+    usuario = usuario_de_la_sesion(db, logueado)
+    usuario.tope_efectivo = Decimal("600000")
     db.commit()
     assert enviar(logueado, db, efectivo="500000").status_code == 303
 
 
-def test_rechazada_previa_no_levanta_el_tope(logueado, db):
+def test_el_dni_de_un_buen_cliente_no_levanta_el_tope(client, db, tarifas):
+    """Antes el tope era por DNI: con el DNI de un cliente con historial se podía pedir sin tope."""
+    loguear(client, sub="buena-clienta")
+    habilitar(db, client, tope="900000")
+    enviar(client, db, efectivo="800000")
+    db.execute(text("UPDATE solicitud SET estado='finalizada'"))
+    db.commit()
+    loguear(client, sub="cuenta-nueva", email="nueva@example.com")
+    habilitar(db, client, tope="100000")
+    r = enviar(client, db, efectivo="800000")  # mismo DNI y CUIL de FORM_OK
+    assert r.status_code == 409 and "Tu monto máximo es $100.000" in r.text
+
+
+def test_historial_finalizado_no_levanta_el_tope_de_la_cuenta(logueado, db):
     enviar(logueado, db)
-    db.scalars(select(Solicitud)).one().estado = "rechazada"
+    db.execute(text("UPDATE solicitud SET estado='finalizada'"))
     db.commit()
     assert enviar(logueado, db, efectivo="500000").status_code == 409
+
+
+def test_aprobada_no_cuenta_como_historial():
+    from app.models.solicitud import ESTADOS_CON_HISTORIAL
+    assert ESTADOS_CON_HISTORIAL == ("finalizada",)
 
 
 def test_aprobada_sigue_activa_y_finalizada_no(logueado, db):

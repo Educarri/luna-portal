@@ -9,18 +9,19 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlalchemy.orm import Session
 
-from app.core.config import CUOTAS_PERMITIDAS, TOPE_CLIENTE_NUEVO
+from app.core.config import CUOTAS_PERMITIDAS
 from app.core.deps import sesion_opcional, verificar_csrf
 from app.core.limites import exigir_limite, ip_cliente, limitar_por_ip
 from app.core.templates import contexto_sesion, templates
 from app.db.session import get_db
 from app.models.tarifa import TarjetaTarifa
 from app.services.sesiones import SesionActiva
-from app.services.simulador import Simulacion, SimulacionInvalida, formatear_pesos, parsear_monto, simular
+from app.services.simulador import Simulacion, SimulacionInvalida, parsear_monto, simular
 from app.services.solicitudes import (
     Evidencia,
     SolicitudRechazada,
     crear_solicitud,
+    mensaje_tope,
     solicitud_activa_del_usuario,
     solicitud_del_usuario,
     solicitudes_del_usuario,
@@ -63,7 +64,7 @@ def _render_form(request, activa, sim, valores=None, errores=None, error_general
             "errores": errores or {},
             "error_general": error_general,
             "marcas": MARCAS_TARJETA,
-            "tope": TOPE_CLIENTE_NUEVO,
+            "tope": activa.usuario.tope_efectivo,
             "hoy": hoy_argentina().isoformat(),
         },
         status_code=status,
@@ -93,10 +94,9 @@ def nueva(
     except SimulacionInvalida:
         return RedirectResponse("/#simulador", status_code=303)
     error = None
-    if sim.efectivo > TOPE_CLIENTE_NUEVO:
-        # Aviso temprano; la regla real (por DNI) se aplica al enviar.
-        error = (f"Para tu primera solicitud el máximo es ${formatear_pesos(TOPE_CLIENTE_NUEVO)}. "
-                 "Si ya sos cliente de Luna, podés continuar.")
+    if sim.efectivo > activa.usuario.tope_efectivo:
+        # Aviso temprano; el servidor lo vuelve a validar al enviar.
+        error = mensaje_tope(activa.usuario.tope_efectivo)
     return _render_form(request, activa, sim, error_general=error)
 
 

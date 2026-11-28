@@ -75,7 +75,7 @@ IVA = Decimal("0.21")
 CUOTAS_PERMITIDAS = (1, 3, 6, 9, 12)
 SIM_MONTO_MIN = Decimal(os.getenv("SIM_MONTO_MIN", "10000"))
 SIM_MONTO_MAX = Decimal(os.getenv("SIM_MONTO_MAX", "1000000"))
-# Máximo de efectivo para quien todavía no tuvo una solicitud aprobada (mismo DNI).
+# Tope sugerido al crear una invitación. El tope real es de cada cuenta (Usuario.tope_efectivo) y lo fija Luna.
 TOPE_CLIENTE_NUEVO = Decimal(os.getenv("TOPE_CLIENTE_NUEVO", "300000"))
 EDAD_MINIMA = 18
 # Versión del texto de términos y privacidad que acepta el cliente (cambiarla cuando cambie el texto).
