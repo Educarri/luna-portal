@@ -34,6 +34,15 @@ docker compose up -d            # PostgreSQL en localhost:5433 (requiere Docker 
 Sin Docker, para probar rápido: `DATABASE_URL=sqlite+pysqlite:///portal_dev.db` en `.env`
 (solo desarrollo; producción usa PostgreSQL).
 
+## Antes de la primera invitación real (obligatorio)
+1. **Cuenta de Google de Luna** (la de `ADMIN_SUBS`): verificación en 2 pasos activada, idealmente con passkey.
+   El portal no lo puede comprobar (Google no lo informa): revisarlo a mano en https://myaccount.google.com/security.
+2. **Logs**: el contenedor arranca con `--log-config logging.json`, que tapa el token de `/invitacion/<token>` en el
+   access log de uvicorn. Revisar que los logs del **proxy del hosting** no guarden la ruta completa (o que los
+   retengan poco y con acceso restringido): ahí el token sigue apareciendo y sirve durante 7 días.
+3. **IP real (S1)**: definir `FORWARDED_ALLOW_IPS` con el rango exacto del proxy del hosting (nunca `*`).
+4. `Cache-Control: no-store` ya va en todas las respuestas salvo `/static` (S3).
+
 ## Migraciones en producción
 Con la app **detenida**: frenar la app → `alembic upgrade head` → levantar la versión nueva.
 Si una migración aborta, el mensaje lista solo ids de solicitud y no queda nada a medias (en PostgreSQL el DDL es

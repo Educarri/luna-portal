@@ -67,7 +67,7 @@ def upgrade() -> None:
         sa.Column("invitacion_id", sa.Uuid(), sa.ForeignKey("invitacion.id", ondelete="RESTRICT")),
         sa.CheckConstraint(
             "motivo IN ('sin_invitacion', 'invitacion_reuso', 'cuil_con_solicitud_activa', 'supera_tope', "
-            "'invitacion_no_valida', 'invitacion_cuenta_ya_habilitada')",
+            "'invitacion_no_valida', 'invitacion_cuenta_ya_habilitada', 'invitacion_cuenta_deshabilitada')",
             name="ck_intento_motivo",
         ),
     )

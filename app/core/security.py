@@ -29,4 +29,9 @@ class HeadersSeguridadMiddleware(BaseHTTPMiddleware):
         response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
         if ES_PROD:
             response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
+        if not request.url.path.startswith("/static/"):
+            # S3: nada con datos personales, links de invitación o el panel queda en la caché del navegador
+            # (ni en "Atrás" después de salir). Incluye redirecciones y páginas de error.
+            response.headers["Cache-Control"] = "no-store"
+            response.headers["Pragma"] = "no-cache"
         return response

@@ -192,8 +192,7 @@ def editar_tope(db: Session, admin: Usuario, inv: Invitacion, texto: str) -> Dec
         cuenta = inv.usuario
         anterior, rehabilitada = cuenta.tope_efectivo, cuenta.deshabilitada_en is not None
         cuenta.tope_efectivo = nuevo
-        cuenta.deshabilitada_en = None
-        cuenta.nota_deshabilitacion = None  # el motivo queda en la auditoría de la deshabilitación
+        cuenta.deshabilitada_en = None  # la nota queda como "último motivo de deshabilitación" (cifrada)
         auditar(db, admin, "tope_editado", "usuario", cuenta.id, anterior=str(anterior), nuevo=str(nuevo),
                 rehabilitada=rehabilitada)
         db.commit()
@@ -243,7 +242,7 @@ def usar_invitacion(db: Session, token_hash: str, usuario: Usuario, ip: str) -> 
         return ResultadoUso.USADA  # volvió a abrir su propio link: no es un reuso
     if usuario.deshabilitada_en is not None:
         # Luna la deshabilitó: otro link no la rehabilita (eso lo decide Luna desde el panel).
-        registrar_intento(db, usuario, "invitacion_cuenta_ya_habilitada", ip, invitacion_id=inv.id if inv else None)
+        registrar_intento(db, usuario, "invitacion_cuenta_deshabilitada", ip, invitacion_id=inv.id if inv else None)
         return ResultadoUso.NO_VALIDA
     if esta_habilitado(usuario) or invitacion_de(db, usuario) is not None:
         # Una cuenta habilitada que junta links ajenos: el link no se consume (queda para su destinatario).

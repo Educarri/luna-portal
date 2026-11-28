@@ -133,9 +133,9 @@ async def callback(request: Request, db: Session = Depends(get_db)):
     siguiente = "/admin" if es_admin else destino_seguro(request.session.get("siguiente"))
     invitacion_pendiente = request.session.get(CLAVE_INVITACION)
     request.session.clear()
-    if not es_admin and invitacion_pendiente is not None:
-        # Vino desde un link: la invitación NO se consume acá. Vuelve a /invitacion, donde la persona confirma
-        # con qué cuenta la usa (si el link se abrió en un navegador ajeno, el dueño de la cuenta lo ve).
+    if not es_admin and invitacion_pendiente is not None and siguiente == "/invitacion":
+        # Vino desde la página de la invitación: NO se consume acá. Vuelve a /invitacion, donde la persona confirma
+        # con qué cuenta la usa. Un login que no empezó en la invitación descarta el pendiente.
         request.session[CLAVE_INVITACION] = invitacion_pendiente
     if es_admin:
         auditar(db, usuario, "admin_login")  # se guarda en el mismo commit que la sesión
@@ -159,6 +159,9 @@ def logout(request: Request, activa: SesionActiva = Depends(verificar_csrf), db:
     if activa.sesion.es_admin:
         auditar(db, activa.usuario, "admin_logout")  # se guarda con el commit de revocar_sesion
     revocar_sesion(db, request.cookies.get(COOKIE_SESION))
+    request.session.pop(CLAVE_INVITACION, None)
     respuesta = RedirectResponse("/", status_code=303)
     respuesta.delete_cookie(COOKIE_SESION, path="/", httponly=True, secure=ES_PROD, samesite="lax")
+    # "Atrás" no vuelve a mostrar el panel ni datos personales en la PC de Luna.
+    respuesta.headers["Clear-Site-Data"] = '"cache"'
     return respuesta

@@ -14,4 +14,6 @@ RUN useradd --create-home portal
 USER portal
 
 EXPOSE 8000
-CMD ["sh", "-c", "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000} --proxy-headers"]
+# --workers 1: el límite de intentos vive en memoria (S2). --log-config: el access log tapa el token de las
+# invitaciones. Falta S1: FORWARDED_ALLOW_IPS (variable que lee uvicorn) con el rango exacto del proxy, nunca "*".
+CMD ["sh", "-c", "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000} --proxy-headers --workers 1 --log-config logging.json"]

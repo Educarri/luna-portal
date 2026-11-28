@@ -71,6 +71,13 @@ def confirmar(request: Request, activa: SesionActiva | None = Depends(sesion_opc
     return templates.TemplateResponse(request, "invitacion.html", contexto_sesion(activa))
 
 
+@router.post("/invitacion/descartar")
+def descartar(request: Request, activa: SesionActiva = Depends(verificar_csrf)):
+    """"No es para mí": borra el link pendiente sin usarlo."""
+    request.session.pop(CLAVE_SESION, None)
+    return RedirectResponse("/", status_code=303)
+
+
 @router.post("/invitacion", dependencies=_limite)
 def usar(request: Request, activa: SesionActiva = Depends(verificar_csrf), db: Session = Depends(get_db)):
     _no_es_admin(activa)

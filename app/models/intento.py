@@ -19,6 +19,7 @@ MOTIVOS_INTENTO = {
     "supera_tope": "Pidió más que el tope de su cuenta",
     "invitacion_no_valida": "Intentó usar un link de invitación vencido, revocado o inexistente",
     "invitacion_cuenta_ya_habilitada": "Una cuenta ya habilitada intentó usar otro link de invitación",
+    "invitacion_cuenta_deshabilitada": "Una cuenta que Luna deshabilitó intentó usar otro link de invitación",
 }
 _LISTA_MOTIVOS = ", ".join(f"'{m}'" for m in MOTIVOS_INTENTO)
 

@@ -9,7 +9,11 @@
     <input type="hidden" name="csrf_token" value="{{ csrf }}">
     <button type="submit" class="boton boton-oro">Sí, habilitar esta cuenta</button>
   </form>
-  <p class="aviso">¿No es tu cuenta? Salí, volvé a abrir el link y entrá con la tuya.</p>
+  <p class="aviso">Si no esperabas un link de Luna, no lo aceptes. ¿No es tu cuenta? Salí, volvé a abrir el link y entrá con la tuya.</p>
+  <form action="/invitacion/descartar" method="post">
+    <input type="hidden" name="csrf_token" value="{{ csrf }}">
+    <button type="submit" class="boton-secundario">No es para mí</button>
+  </form>
   {% else %}
   <p>Para continuar, entrá con tu cuenta de Google. El link es personal y de un solo uso.</p>
   <a class="boton boton-oro" href="/auth/login?siguiente=/invitacion">Entrar con Google</a>

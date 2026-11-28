@@ -455,7 +455,18 @@ def test_el_login_no_consume_la_invitacion_sin_confirmar(client, db):
     assert r.headers["location"] == "/"
     db.refresh(inv)
     assert inv.estado == "pendiente" and usuario_de_la_sesion(db, client).tope_efectivo is None
-    assert "duena@example.com" in client.get("/invitacion").text  # si va a la invitación, ve SU cuenta
+    # Un login que no empezó en la invitación descarta el link pendiente.
+    assert client.get("/invitacion", follow_redirects=False).headers["location"] == "/invitacion-no-valida"
+
+
+def test_desde_la_invitacion_se_ve_la_cuenta_antes_de_confirmar(client, db):
+    inv, token = nueva_invitacion(db)
+    client.get(f"/invitacion/{token}", follow_redirects=False)
+    login_google(client, "sub-x", "x@example.com")
+    pagina = client.get("/invitacion").text
+    assert "x@example.com" in pagina and "Si no esperabas un link de Luna, no lo aceptes" in pagina
+    db.refresh(inv)
+    assert inv.estado == "pendiente"
 
 
 def test_la_invitacion_pendiente_vence_a_los_10_minutos(client, db, monkeypatch):
@@ -605,3 +616,43 @@ def test_si_la_usan_mientras_luna_edita_el_tope_va_a_la_cuenta(db):
     db.refresh(cuenta)
     db.refresh(inv)
     assert cuenta.tope_efectivo == Decimal("70000") and inv.tope == Decimal("100000")
+
+
+def test_no_es_para_mi_descarta_el_link(client, db):
+    inv, token = nueva_invitacion(db)
+    loguear(client)
+    client.get(f"/invitacion/{token}", follow_redirects=False)
+    r = client.post("/invitacion/descartar", data={"csrf_token": csrf_actual(db, client)}, headers=ORIGEN,
+                    follow_redirects=False)
+    assert r.headers["location"] == "/"
+    assert confirmar(client, db).headers["location"] == "/invitacion-no-valida"
+    db.refresh(inv)
+    assert inv.estado == "pendiente"
+
+
+def test_logout_descarta_el_link_pendiente(client, db):
+    _, token = nueva_invitacion(db)
+    loguear(client)
+    client.get(f"/invitacion/{token}", follow_redirects=False)
+    r = client.post("/auth/logout", data={"csrf_token": csrf_actual(db, client)}, headers=ORIGEN, follow_redirects=False)
+    assert r.headers["clear-site-data"] == '"cache"'
+    assert client.get("/invitacion", follow_redirects=False).headers["location"] == "/invitacion-no-valida"
+
+
+def test_cuenta_deshabilitada_que_prueba_otro_link_tiene_motivo_propio(client, db):
+    inv, cuenta = _cuenta_habilitada(client, db)
+    servicio.deshabilitar_cuenta(db, _admin(db), inv, "Reenviado")
+    client.cookies.clear()
+    login_google(client, "sub-cliente", "cliente@example.com", siguiente="/")
+    _, otro = nueva_invitacion(db, nombre="Otra")
+    usar_con_sesion(client, db, otro)
+    motivos = [i.motivo for i in db.scalars(select(IntentoRechazado))]
+    assert motivos == ["invitacion_cuenta_deshabilitada"]
+
+
+def test_al_rehabilitar_queda_el_ultimo_motivo(client, db):
+    inv, cuenta = _cuenta_habilitada(client, db)
+    servicio.deshabilitar_cuenta(db, _admin(db), inv, "Lo usó el hermano")
+    servicio.editar_tope(db, _admin(db), inv, "80000")
+    db.refresh(cuenta)
+    assert cuenta.deshabilitada_en is None and cuenta.nota_deshabilitacion == "Lo usó el hermano"
