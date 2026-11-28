@@ -5,6 +5,10 @@
 
 {% if aviso == "enviada" %}
 <p class="exito" role="status"><strong>¡Recibimos tu solicitud!</strong> Luna la va a revisar y se va a comunicar con vos por teléfono. ✦</p>
+{% elif aviso == "habilitada" %}
+<p class="exito" role="status"><strong>¡Listo! Tu cuenta quedó habilitada.</strong> Ya podés simular y pedir tu adelanto. ✦</p>
+{% elif aviso == "ya_habilitada" %}
+<p class="aviso" role="status">Tu cuenta ya está habilitada: no hace falta usar otro link.</p>
 {% elif aviso == "en_curso" %}
 <p class="alerta" role="status">Ya tenés una solicitud en curso. Cuando termine, vas a poder hacer una nueva.</p>
 {% endif %}

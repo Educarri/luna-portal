@@ -12,10 +12,12 @@ from app.core.cifrado import indice_ciego
 from app.core.config import TERMINOS_VERSION, TOPE_CLIENTE_NUEVO
 from app.models.solicitud import ESTADOS_ACTIVOS, ESTADOS_CON_HISTORIAL, Solicitud
 from app.models.tarifa import TarjetaTarifa
+from app.models.invitacion import Invitacion
 from app.models.usuario import Usuario
 from app.services.sesiones import ahora
 from app.services.simulador import Simulacion, formatear_pesos
-from app.services.validaciones import DatosSolicitud, limpiar_user_agent
+from app.services.invitaciones import invitacion_de
+from app.services.validaciones import DatosSolicitud, limpiar_user_agent, nombres_coinciden
 
 
 class SolicitudRechazada(ValueError):
@@ -40,17 +42,24 @@ def es_cliente_nuevo(db: Session, dni_hmac: str) -> bool:
     ).first() is None
 
 
-def calcular_alertas(db: Session, usuario: Usuario, dni_h: str, cbu_h: str, tel_h: str) -> list[dict]:
+def calcular_alertas(db: Session, usuario: Usuario, datos: DatosSolicitud, invitacion: Invitacion | None,
+                     dni_h: str, cuil_h: str, cbu_h: str, tel_h: str) -> list[dict]:
     """
-    Coincidencias con otras solicitudes (cualquier estado). No rechazan: se muestran a Luna en /admin.
+    Coincidencias con otras solicitudes (cualquier estado) y con la invitación. No rechazan: se muestran a Luna en /admin.
     """
     alertas: list[dict] = []
-    vistos: set[tuple[str, uuid.UUID]] = set()
+    vistos: set[tuple[str, uuid.UUID | None]] = set()
 
-    def agregar(tipo: str, detalle: str, otra: Solicitud) -> None:
-        if (tipo, otra.id) not in vistos:
-            vistos.add((tipo, otra.id))
-            alertas.append({"tipo": tipo, "detalle": detalle, "solicitud_relacionada": str(otra.id)})
+    def agregar(tipo: str, detalle: str, otra: Solicitud | None) -> None:
+        clave = (tipo, otra.id if otra else None)
+        if clave not in vistos:
+            vistos.add(clave)
+            alertas.append({"tipo": tipo, "detalle": detalle, "solicitud_relacionada": str(otra.id) if otra else None})
+
+    if invitacion is not None and not nombres_coinciden(datos.nombre, datos.apellido, invitacion.nombre, invitacion.apellido):
+        agregar("nombre_distinto_invitacion", "El nombre no coincide con el de la invitación", None)
+    for otra in db.scalars(select(Solicitud).where(Solicitud.usuario_id == usuario.id, Solicitud.cuil_hmac != cuil_h)):
+        agregar("cuil_distinto_misma_cuenta", "La misma cuenta ya presentó otro CUIL", otra)
 
     for otra in db.scalars(select(Solicitud).where(Solicitud.dni_hmac == dni_h, Solicitud.usuario_id != usuario.id)):
         agregar("dni_otra_cuenta", "El mismo DNI se usó desde otra cuenta de Google", otra)
@@ -122,7 +131,7 @@ def crear_solicitud(
         terminos_aceptados_en=momento,
         ip_origen=evidencia.ip,
         user_agent=limpiar_user_agent(evidencia.user_agent),
-        alertas=calcular_alertas(db, usuario, dni_h, cbu_h, tel_h),
+        alertas=calcular_alertas(db, usuario, datos, invitacion_de(db, usuario), dni_h, cuil_h, cbu_h, tel_h),
     )
     db.add(solicitud)
     try:

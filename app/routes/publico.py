@@ -6,7 +6,7 @@ import re
 from decimal import Decimal
 
 from fastapi import APIRouter, Depends, Query, Request
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, PlainTextResponse
 from sqlalchemy.orm import Session
 
 from app.core.config import CUOTAS_PERMITIDAS, SIM_MONTO_MAX, SIM_MONTO_MIN, TERMINOS_VERSION
@@ -33,6 +33,12 @@ def inicio(request: Request, activa: SesionActiva | None = Depends(sesion_opcion
             "monto_max": SIM_MONTO_MAX,
         },
     )
+
+
+@router.get("/robots.txt", response_class=PlainTextResponse, include_in_schema=False)
+def robots():
+    # Piloto cerrado: que ningún buscador indexe el portal.
+    return "User-agent: *" + chr(10) + "Disallow: /" + chr(10)
 
 
 @router.get("/terminos", response_class=HTMLResponse)

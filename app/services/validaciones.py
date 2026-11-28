@@ -230,3 +230,37 @@ def validar_formulario(form: dict[str, str], hoy: date) -> tuple[DatosSolicitud 
         nombre=nombre, apellido=apellido, dni=dni_desde_cuil(cuil), cuil=cuil, fecha_nacimiento=nacimiento,
         telefono=telefono, localidad=localidad, cbu=cbu, tarjeta_marca=marca, tarjeta_ultimos4=ultimos4,
     ), {}
+
+
+# ── Nombres: validar y comparar ───────────────────────────────────────────
+def nombre_valido(texto: str) -> str | None:
+    """Nombre o apellido limpio si pasa la lista blanca; None si no."""
+    limpio = limpiar_texto_libre(texto)
+    return limpio if _RE_NOMBRE.fullmatch(limpio) else None
+
+
+def texto_libre_valido(texto: str, maximo: int) -> str | None:
+    """Texto libre corto (nota, "recomendado por"): limpio, empieza con letra o dígito (CSV), hasta `maximo`.
+    Vacío → "" (campo opcional). Inválido → None."""
+    limpio = limpiar_texto_libre(texto)
+    if not limpio:
+        return ""
+    if len(limpio) > maximo or not (limpio[0].isalpha() or limpio[0] in "0123456789"):
+        return None
+    return limpio
+
+
+def nombre_para_comparar(texto: str) -> list[str]:
+    """Palabras de un nombre sin mayúsculas, tildes, apóstrofos ni guiones: "D'Ángelo-Pérez" → ["d", "angelo", "perez"].
+    Se usa para comparar, nunca se guarda."""
+    descompuesto = unicodedata.normalize("NFD", limpiar_texto_libre(texto).casefold())
+    sin_marcas = "".join(c for c in descompuesto if unicodedata.category(c) != "Mn")
+    return re.sub(r"[-']", " ", sin_marcas).split()
+
+
+def nombres_coinciden(nombre_a: str, apellido_a: str, nombre_b: str, apellido_b: str) -> bool:
+    """Mismo apellido (mismas palabras) y al menos un nombre en común. Tolera tildes, mayúsculas,
+    guiones y un segundo nombre omitido."""
+    mismos_apellidos = set(nombre_para_comparar(apellido_a)) == set(nombre_para_comparar(apellido_b))
+    algun_nombre = bool(set(nombre_para_comparar(nombre_a)) & set(nombre_para_comparar(nombre_b)))
+    return mismos_apellidos and algun_nombre

@@ -58,6 +58,9 @@ ADMIN_AUTH_MAX_EDAD = timedelta(hours=12)
 SESION_ADMIN_INACTIVIDAD = timedelta(minutes=30)
 SESION_ADMIN_ABSOLUTA = timedelta(hours=4)
 
+# ── Invitaciones (piloto cerrado) ─────────────────────────────────────────
+INVITACION_VIGENCIA = timedelta(days=7)
+
 # ── Cifrado de datos personales ───────────────────────────────────────────
 # DATOS_CLAVE: clave Fernet (cifra DNI, CUIL, CBU, etc.). DATOS_HMAC_CLAVE: índice ciego para buscar duplicados.
 # Viven solo en el entorno (secretos del hosting), nunca en la base ni en git. Perderlas = perder los datos.

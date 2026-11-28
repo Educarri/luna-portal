@@ -5,15 +5,35 @@ Panel de Luna (/admin). Acceso solo con una sesión de admin:
 - y con el `sub` todavía en la allowlist en cada request.
 Toda acción que cambia algo queda en `auditoria`.
 """
+import uuid
+from urllib.parse import quote
+
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
 
-from app.core.config import ADMIN_AUTH_MAX_EDAD, GOOGLE_REDIRECT_URI
-from app.core.deps import es_sesion_admin, sesion_opcional
+from app.core.config import ADMIN_AUTH_MAX_EDAD, BASE_URL, GOOGLE_REDIRECT_URI, SIM_MONTO_MAX, TOPE_CLIENTE_NUEVO
+from app.core.deps import es_sesion_admin, sesion_opcional, verificar_csrf_admin
 from app.core.limites import limitar_por_ip
 from app.core.templates import contexto_sesion, templates
+from app.db.session import get_db
+from app.models.intento import IntentoRechazado
+from app.models.invitacion import Invitacion
 from app.routes.auth import oauth
+from app.services.invitaciones import (
+    InvitacionInvalida,
+    cadena_recomendaciones,
+    clientes_habilitados,
+    crear_invitacion,
+    editar_tope,
+    estado_vigente,
+    recomendados_por,
+    revocar_invitacion,
+    validar_datos_invitacion,
+)
 from app.services.sesiones import SesionActiva
+from app.services.simulador import formatear_pesos
 
 router = APIRouter(prefix="/admin")
 
@@ -41,3 +61,102 @@ def panel(request: Request, activa: SesionActiva | None = Depends(sesion_opciona
     if (ir := admin_o_login(activa)) is not None:
         return ir
     return templates.TemplateResponse(request, "admin/panel.html", contexto_sesion(activa))
+
+
+# ── Invitaciones ──────────────────────────────────────────────────────────
+CAMPOS_INVITACION = ("nombre", "apellido", "recomendado_por_texto", "recomendado_por_usuario_id", "tope", "nota")
+
+
+def _texto_whatsapp(link: str) -> str:
+    """Sin datos personales: solo el link y el aviso anti-estafas."""
+    return (f"Hola! Te paso tu link personal para pedir tu adelanto con Luna Servicios: {link} "
+            "Es de un solo uso y vence en 7 días. Luna nunca te pide pagos por adelantado.")
+
+
+def _filas_invitaciones(db: Session) -> list[dict]:
+    invitaciones = db.scalars(select(Invitacion).order_by(Invitacion.creada_en.desc()).limit(200)).all()
+    reusos = dict(db.execute(
+        select(IntentoRechazado.invitacion_id, func.count())
+        .where(IntentoRechazado.motivo == "invitacion_reuso").group_by(IntentoRechazado.invitacion_id)
+    ).all())
+    return [{
+        "inv": inv,
+        "estado": estado_vigente(inv),
+        "tope": inv.usuario.tope_efectivo if inv.estado == "usada" and inv.usuario else inv.tope,
+        "cadena": cadena_recomendaciones(db, inv),
+        "recomendados": recomendados_por(db, inv.usuario_id) if inv.usuario_id else 0,
+        "reusos": reusos.get(inv.id, 0),
+    } for inv in invitaciones]
+
+
+def _render_invitaciones(request, db, activa, valores=None, errores=None, creada=None, mensaje=None, status=200):
+    link = f"{BASE_URL}/invitacion/{creada[1]}" if creada else None
+    return templates.TemplateResponse(
+        request,
+        "admin/invitaciones.html",
+        {
+            **contexto_sesion(activa),
+            "filas": _filas_invitaciones(db),
+            "clientes": clientes_habilitados(db),
+            "valores": valores or {"tope": str(int(TOPE_CLIENTE_NUEVO))},
+            "errores": errores or {},
+            "creada": creada[0] if creada else None,
+            "link": link,
+            "whatsapp": f"https://wa.me/?text={quote(_texto_whatsapp(link))}" if link else None,
+            "mensaje": mensaje,
+            "monto_max": SIM_MONTO_MAX,
+        },
+        status_code=status,
+    )
+
+
+@router.get("/invitaciones", response_class=HTMLResponse)
+def invitaciones(request: Request, activa: SesionActiva | None = Depends(sesion_opcional), db: Session = Depends(get_db)):
+    if (ir := admin_o_login(activa)) is not None:
+        return ir
+    return _render_invitaciones(request, db, activa)
+
+
+@router.post("/invitaciones", response_class=HTMLResponse)
+async def crear(request: Request, activa: SesionActiva = Depends(verificar_csrf_admin), db: Session = Depends(get_db)):
+    form = await request.form()
+    valores = {c: str(form.get(c, ""))[:600] for c in CAMPOS_INVITACION}
+    try:
+        datos = validar_datos_invitacion(db, valores)
+    except InvitacionInvalida as exc:
+        return _render_invitaciones(request, db, activa, valores, exc.errores, mensaje=str(exc), status=422)
+    inv, token = crear_invitacion(db, activa.usuario, datos)
+    # El link se muestra esta única vez: en la base queda solo el hash del token.
+    return _render_invitaciones(request, db, activa, creada=(inv, token))
+
+
+def _invitacion_o_404(db: Session, invitacion_id: str) -> Invitacion:
+    try:
+        iid = uuid.UUID(invitacion_id[:40])
+    except ValueError:
+        raise HTTPException(status_code=404, detail="No encontramos esa invitación.") from None
+    inv = db.get(Invitacion, iid)
+    if inv is None:
+        raise HTTPException(status_code=404, detail="No encontramos esa invitación.")
+    return inv
+
+
+@router.post("/invitaciones/{invitacion_id}/revocar", response_class=HTMLResponse)
+def revocar(request: Request, invitacion_id: str, activa: SesionActiva = Depends(verificar_csrf_admin),
+            db: Session = Depends(get_db)):
+    inv = _invitacion_o_404(db, invitacion_id)
+    ok = revocar_invitacion(db, activa.usuario, inv)
+    mensaje = "Invitación revocada." if ok else "Solo se puede revocar una invitación que todavía no se usó."
+    return _render_invitaciones(request, db, activa, mensaje=mensaje, status=200 if ok else 409)
+
+
+@router.post("/invitaciones/{invitacion_id}/tope", response_class=HTMLResponse)
+async def cambiar_tope(request: Request, invitacion_id: str, activa: SesionActiva = Depends(verificar_csrf_admin),
+                       db: Session = Depends(get_db)):
+    inv = _invitacion_o_404(db, invitacion_id)
+    form = await request.form()
+    try:
+        nuevo = editar_tope(db, activa.usuario, inv, str(form.get("tope", ""))[:20])
+    except InvitacionInvalida as exc:
+        return _render_invitaciones(request, db, activa, mensaje=exc.errores["tope"], status=422)
+    return _render_invitaciones(request, db, activa, mensaje=f"Tope actualizado a ${formatear_pesos(nuevo)}.")

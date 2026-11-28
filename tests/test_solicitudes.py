@@ -7,6 +7,7 @@ from sqlalchemy import select, text
 
 from app.core.config import COOKIE_SESION
 from app.models import Sesion, Solicitud, Usuario
+from tests.ayudas import habilitar, usuario_de_la_sesion
 from tests.test_auth import loguear
 from tests.test_validaciones import FORM_OK
 
@@ -19,14 +20,17 @@ def csrf(db, client):
     return db.scalars(select(Sesion).where(Sesion.token_hash == _hash(token))).one().csrf_token
 
 
-def enviar(client, db, efectivo="100000", cuotas="6", **cambios):
+def enviar(client, db, efectivo="100000", cuotas="6", habilitada=True, **cambios):
+    if habilitada:
+        habilitar(db, client)
     datos = {**FORM_OK, **cambios, "efectivo": efectivo, "cuotas": cuotas, "csrf_token": csrf(db, client)}
     return client.post("/solicitud", data=datos, headers=ORIGEN, follow_redirects=False)
 
 
 @pytest.fixture
-def logueado(client, tarifas):
+def logueado(client, db, tarifas):
     loguear(client)
+    habilitar(db, client)
     return client
 
 
@@ -268,7 +272,7 @@ def test_user_agent_se_guarda_sin_caracteres_de_control_ni_bidi(logueado, db):
     from app.services.solicitudes import Evidencia, crear_solicitud
     from app.services.validaciones import validar_formulario
     from app.models import TarjetaTarifa
-    usuario = db.scalars(select(Usuario)).one()
+    usuario = usuario_de_la_sesion(db, logueado)
     tarifa = db.scalars(select(TarjetaTarifa).where(TarjetaTarifa.cuotas == 6)).one()
     datos, _ = validar_formulario(FORM_OK, date(2026, 11, 28))
     sim = simular(Decimal("100000"), 6, tarifa.comision_mp, tarifa.margen)

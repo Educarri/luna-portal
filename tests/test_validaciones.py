@@ -255,3 +255,25 @@ def test_user_agent_solo_ascii_imprimible():
 
 def test_user_agent_se_trunca():
     assert len(limpiar_user_agent("x" * 1000)) == 300
+
+
+# ── Comparación de nombres (alerta nombre_distinto_invitacion) ────────────
+@pytest.mark.parametrize("solicitud,invitacion,coinciden", [
+    (("Ana María", "Pérez"), ("Ana", "Perez"), True),             # segundo nombre omitido, sin tilde
+    (("ANA", "PÉREZ"), ("ana", "pérez"), True),                   # mayúsculas
+    (("José", "D'Angelo"), ("Jose", "DAngelo"), False),           # apóstrofo separa palabras: "d angelo" ≠ "dangelo"
+    (("José", "D'Angelo"), ("José", "D Angelo"), True),
+    (("María", "Pérez-Gómez"), ("María", "Pérez Gómez"), True),   # guion = espacio
+    (("María", "Pérez Gómez"), ("María", "Pérez"), False),        # falta un apellido → alerta (Luna revisa)
+    (("Carlos", "Pérez"), ("Ana", "Pérez"), False),               # ningún nombre en común
+    (("Ana", "Gómez"), ("Ana", "Pérez"), False),
+])
+def test_nombres_coinciden(solicitud, invitacion, coinciden):
+    from app.services.validaciones import nombres_coinciden
+    assert nombres_coinciden(*solicitud, *invitacion) is coinciden
+
+
+def test_nombre_para_comparar():
+    from app.services.validaciones import nombre_para_comparar
+    assert nombre_para_comparar("  D'Ángelo-PÉREZ  ") == ["d", "angelo", "perez"]
+    assert nombre_para_comparar("Gonçalves") == ["goncalves"]

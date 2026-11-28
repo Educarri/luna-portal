@@ -25,6 +25,8 @@ from app.services.solicitudes import (
     solicitud_del_usuario,
     solicitudes_del_usuario,
 )
+from app.services.intentos import registrar_intento
+from app.services.invitaciones import esta_habilitado
 from app.services.tarifas import hoy_argentina, tarifa_vigente
 from app.services.validaciones import MARCAS_TARJETA, validar_formulario
 
@@ -68,6 +70,10 @@ def _render_form(request, activa, sim, valores=None, errores=None, error_general
     )
 
 
+def _sin_invitacion(request: Request, activa: SesionActiva, status: int = 200):
+    return templates.TemplateResponse(request, "solicitud_sin_invitacion.html", contexto_sesion(activa), status_code=status)
+
+
 @router.get("/solicitud/nueva", response_class=HTMLResponse)
 def nueva(
     request: Request,
@@ -78,6 +84,8 @@ def nueva(
 ):
     if activa is None:
         return _al_login(request)
+    if not esta_habilitado(activa.usuario):
+        return _sin_invitacion(request, activa)
     if solicitud_activa_del_usuario(db, activa.usuario) is not None:
         return RedirectResponse("/mis-solicitudes?aviso=en_curso", status_code=303)
     try:
@@ -103,6 +111,10 @@ async def enviar(
     db: Session = Depends(get_db),
 ):
     exigir_limite(f"solicitud-usuario:{activa.usuario.id}", 20, 3600)
+    if not esta_habilitado(activa.usuario):
+        # La interfaz no ofrece el formulario, pero el servidor lo valida igual.
+        registrar_intento(db, activa.usuario, "sin_invitacion", ip_cliente(request))
+        return _sin_invitacion(request, activa, status=403)
     form = await request.form()
     valores = {c: str(form.get(c, ""))[:200] for c in CAMPOS_FORM}
     try:
@@ -139,7 +151,8 @@ def mis_solicitudes(
         {
             **contexto_sesion(activa),
             "solicitudes": solicitudes_del_usuario(db, activa.usuario),
-            "aviso": aviso if aviso in {"enviada", "en_curso"} else None,
+            "aviso": aviso if aviso in {"enviada", "en_curso", "habilitada", "ya_habilitada"} else None,
+            "habilitado": esta_habilitado(activa.usuario),
         },
     )
 

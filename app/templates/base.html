@@ -6,10 +6,12 @@
   <title>{% block titulo %}Luna Servicios — Adelantos en efectivo con tu tarjeta{% endblock %}</title>
   <meta name="description" content="Simulá tu adelanto en efectivo pagando con tu tarjeta de crédito en cuotas. Atención personal y valores claros desde el primer momento.">
   <meta name="theme-color" content="#5b3fa0">
+  <meta name="robots" content="noindex, nofollow">
   <link rel="icon" href="/static/luna.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/static/estilos.css">
   <script src="/static/htmx.min.js" defer></script>
   <script src="/static/htmx-config.js" defer></script>
+  {% block scripts %}{% endblock %}
 </head>
 <body{% if csrf %} hx-headers='{"X-CSRF-Token": "{{ csrf }}"}'{% endif %}>
   <header class="encabezado ancho">

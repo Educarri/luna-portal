@@ -26,11 +26,13 @@ from app.core.config import (
     GOOGLE_REDIRECT_URI,
 )
 from app.core.deps import verificar_csrf
-from app.core.limites import limitar_por_ip
+from app.core.limites import ip_cliente, limitar_por_ip
 from app.core.templates import templates
 from app.db.session import get_db
 from app.models.usuario import Usuario
+from app.routes.invitaciones import CLAVE_SESION as CLAVE_INVITACION, destino_tras_usar
 from app.services.auditoria import auditar
+from app.services.invitaciones import usar_invitacion
 from app.services.sesiones import SesionActiva, ahora, crear_sesion, duracion_absoluta, revocar_sesion
 
 log = logging.getLogger(__name__)
@@ -124,10 +126,14 @@ async def callback(request: Request, db: Session = Depends(get_db)):
     # Siempre sesión nueva; la anterior (si había) se revoca.
     revocar_sesion(db, request.cookies.get(COOKIE_SESION))
     siguiente = "/admin" if es_admin else destino_seguro(request.session.get("siguiente"))
+    invitacion_hash = request.session.get(CLAVE_INVITACION)
     request.session.clear()
     if es_admin:
         auditar(db, usuario, "admin_login")  # se guarda en el mismo commit que la sesión
     nuevo_token = crear_sesion(db, usuario, es_admin=es_admin, auth_time=auth_time)
+    if not es_admin and isinstance(invitacion_hash, str):
+        # Vino desde un link de invitación: se ata a esta cuenta (o se informa que no es válido).
+        siguiente = destino_tras_usar(usar_invitacion(db, invitacion_hash, usuario, ip_cliente(request)))
 
     respuesta = RedirectResponse(siguiente, status_code=303)
     respuesta.set_cookie(

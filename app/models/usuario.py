@@ -2,14 +2,15 @@
 Usuarios (clientes que entran con Google) y sus sesiones.
 
 - El usuario se identifica por `google_sub` (estable), nunca por email.
-- Se guarda lo mínimo: sub, email y nombre que entrega Google.
+- Se guarda lo mínimo: sub, email y nombre que entrega Google, más el tope de la cuenta (piloto por invitación).
 - La sesión vive en el servidor. La cookie lleva un token aleatorio y en la base se guarda solo su SHA-256,
   así una copia de la base no permite secuestrar sesiones.
 """
 import uuid
 from datetime import datetime
+from decimal import Decimal
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, String, Uuid, func
+from sqlalchemy import Boolean, DateTime, ForeignKey, Numeric, String, Uuid, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.session import Base
@@ -24,6 +25,9 @@ class Usuario(Base):
     nombre: Mapped[str] = mapped_column(String(200), nullable=False, default="")
     creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
     ultimo_login: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Tope de efectivo de la cuenta (piloto): se copia de la invitación al usarla y Luna lo edita en /admin.
+    # None = cuenta sin invitación: puede mirar, pero no pedir.
+    tope_efectivo: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))
 
     sesiones: Mapped[list["Sesion"]] = relationship(back_populates="usuario")
 
