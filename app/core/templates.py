@@ -18,6 +18,16 @@ def _fecha(dt: datetime) -> str:
 
 
 templates.env.filters["fecha"] = _fecha
+
+
+def _enmascarar(valor) -> str:
+    """Muestra solo los últimos 4 caracteres: "30123456" → "***3456"."""
+    return "***" + str(valor or "")[-4:]
+
+
+templates.env.filters["enmascarar"] = _enmascarar
+
+
 def contexto_sesion(activa) -> dict:
     """Lo que base.html necesita para el encabezado: usuario logueado y token CSRF."""
     if activa is None:

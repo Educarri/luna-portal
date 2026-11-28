@@ -271,6 +271,8 @@ def test_mis_solicitudes_lista_y_detalle(logueado, db):
     d = logueado.get(f"/mis-solicitudes/{s.id}")
     assert d.status_code == 200 and "$125.509" in d.text and "terminada en 5201" in d.text
     assert "2850590940090418135201" not in d.text  # el CBU completo no se muestra
+    assert "DNI ***3456" in d.text                  # F6: DNI enmascarado
+    assert "30123456" not in d.text and "27301234568" not in d.text
 
 
 def test_mis_solicitudes_sin_sesion_va_al_login(client):

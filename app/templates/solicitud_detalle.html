@@ -22,7 +22,7 @@
   <details>
     <summary>Datos que enviaste</summary>
     <ul>
-      <li>{{ s.nombre }} {{ s.apellido }} · DNI {{ s.dni }}</li>
+      <li>{{ s.nombre }} {{ s.apellido }} · DNI {{ s.dni | enmascarar }}</li>
       <li>Celular terminado en {{ s.telefono[-4:] }}</li>
       <li>{{ s.localidad }}</li>
       <li>Cuenta para el depósito terminada en {{ s.cbu[-4:] }}</li>
