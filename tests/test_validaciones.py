@@ -6,6 +6,7 @@ from app.services.validaciones import (
     cbu_valido,
     cuil_coincide_con_dni,
     cuil_valido,
+    dni_desde_cuil,
     edad,
     normalizar_dni,
     normalizar_telefono,
@@ -34,8 +35,14 @@ def test_cuil(cuil, ok):
 
 def test_cuil_coincide_con_dni():
     assert cuil_coincide_con_dni("20123456786", "12345678")
-    assert cuil_coincide_con_dni("27071234561", "7123456")  # DNI de 7 dígitos se completa con 0
+    assert cuil_coincide_con_dni("27071234561", "7123456")   # DNI de 7 dígitos
+    assert cuil_coincide_con_dni("27071234561", "07123456")  # la comparación es numérica
     assert not cuil_coincide_con_dni("20123456786", "12345679")
+
+
+def test_dni_desde_cuil_es_canonico():
+    assert dni_desde_cuil("27071234561") == "7123456"
+    assert dni_desde_cuil("20123456786") == "12345678"
 
 
 @pytest.mark.parametrize("cbu,ok", [
@@ -51,7 +58,10 @@ def test_cbu(cbu, ok):
 
 @pytest.mark.parametrize("texto,esperado", [
     ("30123456", "30123456"), ("30.123.456", "30123456"), ("7123456", "7123456"),
-    ("123", None), ("123456789", None), ("abc", None), ("00000000", None),
+    ("01234567", "1234567"), ("1.234.567", "1234567"),  # sin ceros a la izquierda
+    ("123", "123"),                                     # LE/LC antiguas: sin largo mínimo
+    ("030.123.456", "30123456"),
+    ("123456789", None), ("abc", None), ("00000000", None), ("", None), ("1-2", None),
 ])
 def test_dni(texto, esperado):
     assert normalizar_dni(texto) == esperado
@@ -84,7 +94,7 @@ def test_formulario_ok():
 
 @pytest.mark.parametrize("campo,valor", [
     ("nombre", ""), ("nombre", "<script>"), ("apellido", "x" * 81),
-    ("dni", "12"), ("cuil", "20123456786"),  # CUIL válido pero de otro DNI
+    ("dni", "123456789"), ("dni", "abc"), ("dni", "0"), ("cuil", "20123456786"),  # CUIL válido pero de otro DNI
     ("cuil", "27301234569"), ("fecha_nacimiento", "2010-01-01"), ("fecha_nacimiento", "1900-01-01"),
     ("fecha_nacimiento", "no-es-fecha"), ("telefono", "123"), ("localidad", "x"),
     ("cbu", "123"), ("tarjeta_marca", "diners"), ("tarjeta_ultimos4", "12345"), ("tarjeta_ultimos4", "abcd"),
@@ -93,3 +103,67 @@ def test_formulario_ok():
 def test_formulario_errores(campo, valor):
     datos, errores = validar_formulario({**FORM_OK, campo: valor}, HOY)
     assert datos is None and campo in errores
+
+
+# ── F1: el DNI que se guarda sale del CUIL ────────────────────────────────
+def test_dni_con_cero_adelante_es_el_mismo_dni():
+    """Antes "01234567" y "1234567" daban HMAC distintos y se salteaban la unicidad y las alertas."""
+    base = {**FORM_OK, "cuil": "20012345675"}
+    con_cero, _ = validar_formulario({**base, "dni": "01234567"}, HOY)
+    sin_cero, _ = validar_formulario({**base, "dni": "1.234.567"}, HOY)
+    assert con_cero.dni == sin_cero.dni == "1234567"
+
+
+def test_dni_guardado_sale_del_cuil():
+    datos, errores = validar_formulario({**FORM_OK, "dni": "030.123.456"}, HOY)
+    assert errores == {} and datos.dni == "30123456"
+
+
+def test_cuil_de_dni_cero_no_es_valido():
+    datos, errores = validar_formulario({**FORM_OK, "dni": "1", "cuil": "20000000001"}, HOY)
+    assert datos is None and "cuil" in errores
+
+
+# ── R1: solo dígitos ASCII (un dígito Unicode daría otro índice ciego para el mismo número) ──
+def ancho_completo(digitos: str) -> str:
+    return "".join(chr(0xFF10 + int(d)) for d in digitos)
+
+
+def arabigo_indico(digitos: str) -> str:
+    return "".join(chr(0x0660 + int(d)) for d in digitos)
+
+
+@pytest.mark.parametrize("convertir", [ancho_completo, arabigo_indico])
+@pytest.mark.parametrize("campo,valor", [
+    ("cuil", "27301234568"), ("cbu", "2850590940090418135201"), ("telefono", "1123456789"),
+    ("dni", "30123456"), ("tarjeta_ultimos4", "1234"),
+])
+def test_digitos_no_ascii_se_rechazan(convertir, campo, valor):
+    # Basta con un solo dígito no ASCII mezclado con el resto.
+    mezclado = valor[:2] + convertir(valor[2]) + valor[3:]
+    datos, errores = validar_formulario({**FORM_OK, campo: mezclado}, HOY)
+    assert datos is None and campo in errores
+
+
+@pytest.mark.parametrize("fecha", [
+    "".join(chr(0xFF10 + int(d)) for d in "1984") + "-03-10",
+    "".join(chr(0x0660 + int(d)) for d in "1984") + "-03-10",
+])
+def test_fecha_con_digitos_no_ascii_se_rechaza(fecha):
+    datos, errores = validar_formulario({**FORM_OK, "fecha_nacimiento": fecha}, HOY)
+    assert datos is None and "fecha_nacimiento" in errores
+
+
+def test_solo_digitos_rechaza_digitos_no_ascii():
+    from app.services.validaciones import solo_digitos
+    assert solo_digitos("27-30123456-8") == "27301234568"
+    assert solo_digitos("27" + ancho_completo("301234568")) == ""
+    assert solo_digitos("2" + chr(0x0967) + "301234568") == ""  # devanagari
+    assert solo_digitos("2730123456" + chr(0x4E09) + "8") == ""  # numérico que no es dígito
+    assert solo_digitos("2730123456" + chr(0x00BD) + "8") == ""  # un medio
+
+
+def test_simulador_rechaza_montos_con_digitos_no_ascii():
+    from app.services.simulador import SimulacionInvalida, parsear_monto
+    with pytest.raises(SimulacionInvalida):
+        parsear_monto(ancho_completo("100000"))

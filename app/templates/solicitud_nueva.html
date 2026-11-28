@@ -25,7 +25,7 @@
       {% with campo="nombre", etiqueta="Nombre", extra={"autocomplete": "given-name", "maxlength": "80", "required": "required"} %}{% include "_campo.html" %}{% endwith %}
       {% with campo="apellido", etiqueta="Apellido", extra={"autocomplete": "family-name", "maxlength": "80", "required": "required"} %}{% include "_campo.html" %}{% endwith %}
       {% with campo="dni", etiqueta="DNI", extra={"inputmode": "numeric", "maxlength": "10", "required": "required"}, ayuda="Sin puntos, por ejemplo 30123456." %}{% include "_campo.html" %}{% endwith %}
-      {% with campo="cuil", etiqueta="CUIL", extra={"inputmode": "numeric", "maxlength": "13", "required": "required"}, ayuda="11 números. Lo encontrás en tu recibo de sueldo o en ANSES." %}{% include "_campo.html" %}{% endwith %}
+      {% with campo="cuil", etiqueta="CUIL", extra={"inputmode": "numeric", "maxlength": "13", "required": "required"}, ayuda="Lo encontrás en el dorso de tu DNI, en tu recibo de sueldo o en ANSES." %}{% include "_campo.html" %}{% endwith %}
       {% with campo="fecha_nacimiento", etiqueta="Fecha de nacimiento", tipo="date", extra={"max": hoy, "required": "required"} %}{% include "_campo.html" %}{% endwith %}
     </fieldset>
 

@@ -1,6 +1,7 @@
 """
 Solicitud de adelanto ("carrito") y "Mis solicitudes". Todo requiere sesión.
 """
+import re
 from decimal import Decimal
 from urllib.parse import quote
 
@@ -41,7 +42,7 @@ def _al_login(request: Request) -> RedirectResponse:
 def _simulacion(db: Session, efectivo: str, cuotas: str) -> tuple[Simulacion, TarjetaTarifa]:
     """Recalcula en el servidor (nunca se confía en montos que manda el navegador)."""
     monto = parsear_monto(efectivo)
-    if not cuotas.isdigit() or int(cuotas) not in CUOTAS_PERMITIDAS:
+    if not re.fullmatch(r"[0-9]{1,2}", cuotas) or int(cuotas) not in CUOTAS_PERMITIDAS:
         raise SimulacionInvalida("Elegí una cantidad de cuotas válida.")
     tarifa = tarifa_vigente(db, int(cuotas))
     if tarifa is None:

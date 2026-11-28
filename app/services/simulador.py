@@ -43,9 +43,9 @@ def parsear_monto(texto: str) -> Decimal:
     Rechaza centavos, negativos y cualquier otra cosa.
     """
     limpio = (texto or "").strip().replace("$", "").replace(" ", "")
-    if re.fullmatch(r"\d{1,3}(\.\d{3})+", limpio):
+    if re.fullmatch(r"[0-9]{1,3}(\.[0-9]{3})+", limpio):
         limpio = limpio.replace(".", "")
-    if not re.fullmatch(r"\d{1,9}", limpio):
+    if not re.fullmatch(r"[0-9]{1,9}", limpio):
         raise SimulacionInvalida("Ingresá un monto en pesos, sin centavos (por ejemplo 100000).")
     try:
         return Decimal(limpio)

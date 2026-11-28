@@ -206,6 +206,39 @@ def test_alerta_mismo_dni_desde_otra_cuenta(client, db, tarifas):
     assert [a["tipo"] for a in nueva.alertas] == ["dni_otra_cuenta"]
 
 
+# ── F1: DNI canónico ─────────────────────────────────────────────────
+def test_dni_con_cero_adelante_no_saltea_la_unicidad(client, db, tarifas):
+    """"01234567" y "1234567" son el mismo DNI: comparten dni_hmac y chocan."""
+    loguear(client)
+    assert enviar(client, db, dni="1234567", cuil="20012345675").status_code == 303
+    loguear(client, sub="otra-cuenta", email="otra@example.com")
+    r = enviar(client, db, dni="01234567", cuil="20012345675")
+    assert r.status_code == 409
+    assert len(db.scalars(select(Solicitud)).all()) == 1
+    assert db.scalars(select(Solicitud)).one().dni == "1234567"
+
+
+def test_alerta_dni_otra_cuenta_con_ceros_adelante(client, db, tarifas):
+    loguear(client)
+    enviar(client, db, dni="1234567", cuil="20012345675")
+    db.execute(text("UPDATE solicitud SET estado='rechazada'"))
+    db.commit()
+    loguear(client, sub="otra", email="otra@example.com")
+    enviar(client, db, dni="01.234.567", cuil="20012345675")
+    nueva = db.scalars(select(Solicitud).where(Solicitud.estado == "enviada")).one()
+    assert "dni_otra_cuenta" in {a["tipo"] for a in nueva.alertas}
+
+
+def test_mismo_dni_con_otro_prefijo_de_cuil_tambien_choca(client, db, tarifas):
+    """El índice por DNI se mantiene: 20-12345678-6 y 23-12345678-? son la misma persona."""
+    from app.services.validaciones import cuil_valido
+    otro = next(f"23{dni}{v}" for dni in ["12345678"] for v in range(10) if cuil_valido(f"23{dni}{v}"))
+    loguear(client)
+    enviar(client, db, dni="12345678", cuil="20123456786")
+    loguear(client, sub="otra", email="otra@example.com")
+    assert enviar(client, db, dni="12345678", cuil=otro).status_code == 409
+
+
 # ── Mis solicitudes ───────────────────────────────────────────────────────
 def test_mis_solicitudes_lista_y_detalle(logueado, db):
     enviar(logueado, db)

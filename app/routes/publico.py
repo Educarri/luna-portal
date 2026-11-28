@@ -2,6 +2,7 @@
 Páginas públicas: inicio y simulador (no requieren login).
 El simulador no guarda nada ni recibe datos personales: solo monto y cuotas.
 """
+import re
 from decimal import Decimal
 
 from fastapi import APIRouter, Depends, Query, Request
@@ -56,7 +57,7 @@ def simular_fragmento(
     contexto: dict = {}
     try:
         monto = parsear_monto(efectivo)
-        if not cuotas.isdigit():
+        if not re.fullmatch(r"[0-9]{1,2}", cuotas):
             raise SimulacionInvalida("Elegí una cantidad de cuotas.")
         n = int(cuotas)
         if n not in CUOTAS_PERMITIDAS:
