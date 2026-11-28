@@ -6,7 +6,7 @@ Panel de Luna (/admin). Acceso solo con una sesión de admin:
 Toda acción que cambia algo queda en `auditoria`.
 """
 import uuid
-from urllib.parse import quote
+from urllib.parse import parse_qs, quote, urlsplit
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
@@ -26,6 +26,7 @@ from app.services.invitaciones import (
     cadena_recomendaciones,
     clientes_habilitados,
     crear_invitacion,
+    deshabilitar_cuenta,
     editar_tope,
     estado_vigente,
     recomendados_por,
@@ -51,9 +52,12 @@ def admin_o_login(activa: SesionActiva | None) -> RedirectResponse | None:
 async def login_admin(request: Request):
     request.session["modo"] = "admin"
     # max_age: Google vuelve a pedir la contraseña si el último login tiene más de 12 h (y devuelve auth_time).
-    return await oauth.google.authorize_redirect(
+    respuesta = await oauth.google.authorize_redirect(
         request, GOOGLE_REDIRECT_URI, prompt="select_account", max_age=int(ADMIN_AUTH_MAX_EDAD.total_seconds())
     )
+    # El modo admin queda atado al `state` de ESTE flujo (el callback lo compara).
+    request.session["admin_state"] = parse_qs(urlsplit(respuesta.headers["location"]).query).get("state", [""])[0]
+    return respuesta
 
 
 @router.get("", response_class=HTMLResponse)
@@ -82,7 +86,8 @@ def _filas_invitaciones(db: Session) -> list[dict]:
     return [{
         "inv": inv,
         "estado": estado_vigente(inv),
-        "tope": inv.usuario.tope_efectivo if inv.estado == "usada" and inv.usuario else inv.tope,
+        "tope": (inv.usuario.tope_efectivo if inv.estado == "usada" and inv.usuario else inv.tope) or 0,
+        "deshabilitada": bool(inv.usuario and inv.usuario.deshabilitada_en),
         "cadena": cadena_recomendaciones(db, inv),
         "recomendados": recomendados_por(db, inv.usuario_id) if inv.usuario_id else 0,
         "reusos": reusos.get(inv.id, 0),
@@ -160,3 +165,16 @@ async def cambiar_tope(request: Request, invitacion_id: str, activa: SesionActiv
     except InvitacionInvalida as exc:
         return _render_invitaciones(request, db, activa, mensaje=exc.errores["tope"], status=422)
     return _render_invitaciones(request, db, activa, mensaje=f"Tope actualizado a ${formatear_pesos(nuevo)}.")
+
+
+@router.post("/invitaciones/{invitacion_id}/deshabilitar", response_class=HTMLResponse)
+async def deshabilitar(request: Request, invitacion_id: str, activa: SesionActiva = Depends(verificar_csrf_admin),
+                       db: Session = Depends(get_db)):
+    inv = _invitacion_o_404(db, invitacion_id)
+    form = await request.form()
+    try:
+        deshabilitar_cuenta(db, activa.usuario, inv, str(form.get("nota", ""))[:600])
+    except InvitacionInvalida as exc:
+        return _render_invitaciones(request, db, activa, mensaje=exc.errores["nota"], status=422)
+    return _render_invitaciones(request, db, activa,
+                                mensaje="Cuenta deshabilitada. Para rehabilitarla, ponele un tope de nuevo.")

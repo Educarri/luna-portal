@@ -24,18 +24,30 @@ from tests.test_validaciones import FORM_OK
 ORIGEN = {"origin": "http://testserver"}
 
 
-def entrar_desde_link(client, token, sub="sub-cliente", email="cliente@example.com"):
-    """Como el navegador: abre el link sin sesión, entra con Google y vuelve del callback."""
-    client.get(f"/invitacion/{token}")
-    client.get("/auth/login", follow_redirects=False)
+def login_google(client, sub, email, siguiente="/invitacion"):
+    client.get(f"/auth/login?siguiente={siguiente}", follow_redirects=False)
     respuesta_google = {"access_token": "x", "userinfo": claims(sub=sub, email=email)}
     with patch.object(auth_mod.oauth.google, "authorize_access_token", AsyncMock(return_value=respuesta_google)):
         return client.get("/auth/callback?code=abc&state=xyz", follow_redirects=False)
 
 
-def usar_con_sesion(client, db, token, csrf=True):
+def confirmar(client, db, csrf=True):
     datos = {"csrf_token": csrf_actual(db, client)} if csrf else {}
-    return client.post(f"/invitacion/{token}", data=datos, headers=ORIGEN, follow_redirects=False)
+    return client.post("/invitacion", data=datos, headers=ORIGEN, follow_redirects=False)
+
+
+def entrar_desde_link(client, token, sub="sub-cliente", email="cliente@example.com", db=None):
+    """Como el navegador: abre el link sin sesión, entra con Google, vuelve a /invitacion y confirma."""
+    client.get(f"/invitacion/{token}", follow_redirects=False)
+    vuelta = login_google(client, sub, email)
+    assert vuelta.headers["location"] == "/invitacion"
+    from tests.conftest import db_actual
+    return confirmar(client, db or db_actual())
+
+
+def usar_con_sesion(client, db, token, csrf=True):
+    client.get(f"/invitacion/{token}", follow_redirects=False)
+    return confirmar(client, db, csrf=csrf)
 
 
 def vencer(db, inv):
@@ -85,8 +97,9 @@ def test_con_sesion_abierta_se_usa_con_un_post(client, db):
     loguear(client, sub="sub-cliente")
     inv, token = nueva_invitacion(db)
     pagina = client.get(f"/invitacion/{token}")
-    assert "Usar esta invitación con mi cuenta" in pagina.text and "ana@example.com" in pagina.text
-    r = usar_con_sesion(client, db, token)
+    assert "Sí, habilitar esta cuenta" in pagina.text and "ana@example.com" in pagina.text
+    assert token not in pagina.text and str(pagina.url).endswith("/invitacion")  # el token sale de la URL
+    r = confirmar(client, db)
     assert r.headers["location"] == "/mis-solicitudes?aviso=habilitada"
     db.refresh(inv)
     assert inv.estado == "usada"
@@ -375,7 +388,7 @@ def test_editar_tope_de_la_cuenta(client, db):
     db.refresh(inv)
     assert cliente.tope_efectivo == Decimal("250000") and inv.tope == Decimal("100000")
     registro = db.scalars(select(Auditoria).where(Auditoria.accion == "tope_editado")).one()
-    assert registro.objeto_tipo == "usuario" and registro.detalle == {"anterior": "100000.00", "nuevo": "250000"}
+    assert registro.objeto_tipo == "usuario" and registro.detalle == {"anterior": "100000.00", "nuevo": "250000", "rehabilitada": False}
 
 
 def test_editar_tope_de_una_invitacion_pendiente(client, db):
@@ -430,3 +443,165 @@ def test_admin_404_con_id_invalido(client, db):
     for invitacion_id in ("no-es-uuid", "00000000-0000-0000-0000-000000000000"):
         r = client.post(f"/admin/invitaciones/{invitacion_id}/revocar", data={"csrf_token": csrf}, headers=ORIGEN)
         assert r.status_code == 404
+
+
+# ── Arreglos de la revisión ───────────────────────────────────────────────
+def test_el_login_no_consume_la_invitacion_sin_confirmar(client, db):
+    """Seguridad: alguien abre su link en un navegador ajeno y no entra; la próxima persona que entra ahí
+    (por el login normal) no queda atada a esa invitación."""
+    inv, token = nueva_invitacion(db)
+    client.get(f"/invitacion/{token}", follow_redirects=False)
+    r = login_google(client, "sub-duena-del-navegador", "duena@example.com", siguiente="/")
+    assert r.headers["location"] == "/"
+    db.refresh(inv)
+    assert inv.estado == "pendiente" and usuario_de_la_sesion(db, client).tope_efectivo is None
+    assert "duena@example.com" in client.get("/invitacion").text  # si va a la invitación, ve SU cuenta
+
+
+def test_la_invitacion_pendiente_vence_a_los_10_minutos(client, db, monkeypatch):
+    import app.routes.invitaciones as rutas
+    inv, token = nueva_invitacion(db)
+    client.get(f"/invitacion/{token}", follow_redirects=False)
+    ahora_real = time.time()
+    monkeypatch.setattr(rutas.time, "time", lambda: ahora_real + 601)
+    assert client.get("/invitacion", follow_redirects=False).headers["location"] == "/invitacion-no-valida"
+    loguear(client, sub="sub-tarde")
+    assert confirmar(client, db).headers["location"] == "/invitacion-no-valida"
+    db.refresh(inv)
+    assert inv.estado == "pendiente"
+
+
+def test_sin_link_abierto_no_hay_nada_que_confirmar(client, db):
+    loguear(client)
+    assert confirmar(client, db).headers["location"] == "/invitacion-no-valida"
+    assert client.get("/invitacion", follow_redirects=False).headers["location"] == "/invitacion-no-valida"
+
+
+def test_la_sesion_del_panel_no_usa_invitaciones_ni_pide(client, db, tarifas):
+    inv, token = nueva_invitacion(db)
+    loguear_admin(client)
+    client.get(f"/invitacion/{token}", follow_redirects=False)
+    assert confirmar(client, db).status_code == 403
+    assert client.get("/solicitud/nueva?efectivo=100000&cuotas=6", headers={"accept": "text/html"}).status_code == 403
+    db.refresh(inv)
+    assert inv.estado == "pendiente"
+
+
+@pytest.mark.parametrize("caso", ["vencida", "revocada", "inexistente"])
+def test_links_que_no_sirven_quedan_registrados(client, db, caso):
+    inv, token = nueva_invitacion(db)
+    if caso == "vencida":
+        vencer(db, inv)
+    elif caso == "revocada":
+        servicio.revocar_invitacion(db, db.scalars(select(Usuario)).first(), inv)
+    else:
+        token = "z" * 43
+    entrar_desde_link(client, token)
+    intento = db.scalars(select(IntentoRechazado)).one()
+    assert intento.motivo == "invitacion_no_valida" and intento.ip_hmac
+    assert intento.invitacion_id == (None if caso == "inexistente" else inv.id)
+
+
+def test_cuenta_habilitada_que_junta_links_queda_registrada(client, db):
+    _, primero = nueva_invitacion(db)
+    ajena, otro = nueva_invitacion(db, nombre="Otra")
+    entrar_desde_link(client, primero)
+    usar_con_sesion(client, db, otro)
+    intento = db.scalars(select(IntentoRechazado)).one()
+    assert intento.motivo == "invitacion_cuenta_ya_habilitada" and intento.invitacion_id == ajena.id
+
+
+# ── Deshabilitar una cuenta ───────────────────────────────────────────────
+def _cuenta_habilitada(client, db, tope="150000"):
+    inv, token = nueva_invitacion(db, tope=tope)
+    entrar_desde_link(client, token)
+    cuenta = usuario_de_la_sesion(db, client)
+    client.cookies.clear()
+    loguear_admin(client)
+    return inv, cuenta
+
+
+def _admin(db):
+    return db.scalars(select(Usuario).where(Usuario.google_sub == "sub-luna")).one()
+
+
+def test_luna_deshabilita_una_cuenta(client, db, tarifas):
+    inv, cuenta = _cuenta_habilitada(client, db)
+    r = client.post(f"/admin/invitaciones/{inv.id}/deshabilitar",
+                    data={"nota": "El link lo usó otra persona", "csrf_token": csrf_actual(db, client)}, headers=ORIGEN)
+    assert r.status_code == 200 and "Cuenta deshabilitada" in r.text and "El link lo usó otra persona" in r.text
+    db.refresh(cuenta)
+    assert cuenta.tope_efectivo is None and cuenta.deshabilitada_en is not None
+    registro = db.scalars(select(Auditoria).where(Auditoria.accion == "cuenta_deshabilitada")).one()
+    assert registro.detalle == {"tope_anterior": "150000.00"} and registro.objeto_id == str(cuenta.id)
+    crudo = db.execute(text("SELECT nota_deshabilitacion FROM usuario WHERE id = :id"), {"id": cuenta.id.hex}).scalar_one()
+    assert crudo.startswith("gAAAAA")  # la nota va cifrada en la cuenta, no en la auditoría
+
+
+def test_cuenta_deshabilitada_no_puede_pedir_ni_rehabilitarse_con_otro_link(client, db, tarifas):
+    inv, cuenta = _cuenta_habilitada(client, db)
+    servicio.deshabilitar_cuenta(db, _admin(db), inv, "Reenviado")
+    client.cookies.clear()
+    login_google(client, "sub-cliente", "cliente@example.com", siguiente="/")
+    assert "El acceso es por invitación" in client.get("/solicitud/nueva?efectivo=100000&cuotas=6").text
+    _, otro = nueva_invitacion(db, nombre="Otra")
+    assert usar_con_sesion(client, db, otro).headers["location"] == "/invitacion-no-valida"
+    db.refresh(cuenta)
+    assert cuenta.tope_efectivo is None
+
+
+def test_luna_rehabilita_poniendo_un_tope(client, db):
+    inv, cuenta = _cuenta_habilitada(client, db)
+    csrf = csrf_actual(db, client)
+    client.post(f"/admin/invitaciones/{inv.id}/deshabilitar", data={"nota": "Duda", "csrf_token": csrf}, headers=ORIGEN)
+    r = client.post(f"/admin/invitaciones/{inv.id}/tope", data={"tope": "90000", "csrf_token": csrf}, headers=ORIGEN)
+    assert r.status_code == 200
+    db.refresh(cuenta)
+    assert cuenta.tope_efectivo == Decimal("90000") and cuenta.deshabilitada_en is None
+    registro = db.scalars(select(Auditoria).where(Auditoria.accion == "tope_editado")).one()
+    assert registro.detalle["rehabilitada"] is True
+
+
+@pytest.mark.parametrize("nota", ["", "   ", "=CMD()"])
+def test_deshabilitar_exige_motivo(client, db, nota):
+    inv, cuenta = _cuenta_habilitada(client, db)
+    r = client.post(f"/admin/invitaciones/{inv.id}/deshabilitar",
+                    data={"nota": nota, "csrf_token": csrf_actual(db, client)}, headers=ORIGEN)
+    assert r.status_code == 422
+    db.refresh(cuenta)
+    assert cuenta.tope_efectivo == Decimal("150000")
+
+
+def test_no_se_deshabilita_una_invitacion_pendiente(client, db):
+    inv, _ = nueva_invitacion(db)
+    loguear_admin(client)
+    r = client.post(f"/admin/invitaciones/{inv.id}/deshabilitar",
+                    data={"nota": "x", "csrf_token": csrf_actual(db, client)}, headers=ORIGEN)
+    assert r.status_code == 422
+
+
+def test_tope_de_invitacion_vencida_no_se_edita(client, db):
+    inv, _ = nueva_invitacion(db, tope="100000")
+    vencer(db, inv)
+    loguear_admin(client)
+    r = client.post(f"/admin/invitaciones/{inv.id}/tope",
+                    data={"tope": "120000", "csrf_token": csrf_actual(db, client)}, headers=ORIGEN)
+    assert r.status_code == 422
+    db.refresh(inv)
+    assert inv.tope == Decimal("100000")
+
+
+def test_si_la_usan_mientras_luna_edita_el_tope_va_a_la_cuenta(db):
+    """Carrera: Luna edita una invitación que justo se usó: el tope nuevo va a la cuenta, no a la invitación."""
+    inv, token = nueva_invitacion(db, tope="100000")
+    cuenta = Usuario(google_sub="c", email="c@example.com", nombre="C")
+    db.add(cuenta)
+    db.commit()
+    db.execute(text("UPDATE invitacion SET estado='usada', usuario_id=:u"), {"u": cuenta.id.hex})
+    db.execute(text("UPDATE usuario SET tope_efectivo=100000 WHERE id=:u"), {"u": cuenta.id.hex})
+    db.commit()
+    inv.estado = "pendiente"  # el objeto en memoria todavía cree que está pendiente
+    servicio.editar_tope(db, _admin(db), inv, "70000")
+    db.refresh(cuenta)
+    db.refresh(inv)
+    assert cuenta.tope_efectivo == Decimal("70000") and inv.tope == Decimal("100000")

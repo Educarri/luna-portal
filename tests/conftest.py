@@ -35,6 +35,14 @@ def reiniciar_limites():
     limitador.reiniciar()
 
 
+_DB_ACTUAL = []
+
+
+def db_actual():
+    """La sesión de base del test en curso (para ayudas que no la reciben por parámetro)."""
+    return _DB_ACTUAL[-1]
+
+
 @pytest.fixture
 def db():
     engine = create_engine(
@@ -43,7 +51,9 @@ def db():
     Base.metadata.create_all(engine)
     Sesion = sessionmaker(bind=engine, expire_on_commit=False)
     with Sesion() as sesion:
+        _DB_ACTUAL.append(sesion)
         yield sesion
+        _DB_ACTUAL.pop()
     engine.dispose()
 
 

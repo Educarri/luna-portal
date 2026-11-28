@@ -179,57 +179,101 @@ def revocar_invitacion(db: Session, admin: Usuario, inv: Invitacion) -> bool:
 
 
 def editar_tope(db: Session, admin: Usuario, inv: Invitacion, texto: str) -> Decimal:
-    """Pendiente: cambia el tope de la invitación. Usada: cambia el tope de la cuenta (es de la cuenta, no del DNI)."""
+    """Pendiente: cambia el tope de la invitación. Usada: cambia el tope de la cuenta (es de la cuenta, no del DNI);
+    si la cuenta estaba deshabilitada, la rehabilita. Vencida o revocada: no tiene tope."""
     try:
         nuevo = parsear_monto(texto)
     except SimulacionInvalida as exc:
         raise InvitacionInvalida({"tope": "Ingresá un monto en pesos, sin centavos."}) from exc
     if not SIM_MONTO_MIN <= nuevo <= SIM_MONTO_MAX:
         raise InvitacionInvalida({"tope": "El tope tiene que estar entre el mínimo y el máximo del simulador."})
+
     if inv.estado == "usada" and inv.usuario is not None:
-        anterior = inv.usuario.tope_efectivo
-        inv.usuario.tope_efectivo = nuevo
-        objeto = ("usuario", inv.usuario.id)
-    elif inv.estado == "pendiente":
-        anterior = inv.tope
-        inv.tope = nuevo
-        objeto = ("invitacion", inv.id)
-    else:
-        raise InvitacionInvalida({"tope": "Una invitación revocada no tiene tope."})
-    auditar(db, admin, "tope_editado", *objeto, anterior=str(anterior), nuevo=str(nuevo))
+        cuenta = inv.usuario
+        anterior, rehabilitada = cuenta.tope_efectivo, cuenta.deshabilitada_en is not None
+        cuenta.tope_efectivo = nuevo
+        cuenta.deshabilitada_en = None
+        cuenta.nota_deshabilitacion = None  # el motivo queda en la auditoría de la deshabilitación
+        auditar(db, admin, "tope_editado", "usuario", cuenta.id, anterior=str(anterior), nuevo=str(nuevo),
+                rehabilitada=rehabilitada)
+        db.commit()
+        return nuevo
+    if estado_vigente(inv) != "pendiente":
+        raise InvitacionInvalida({"tope": "Una invitación vencida o revocada no tiene tope."})
+    anterior = inv.tope
+    # Condicional: si justo la están usando, el cambio tiene que ir a la cuenta, no a la invitación.
+    resultado = db.execute(
+        update(Invitacion).where(Invitacion.id == inv.id, Invitacion.estado == "pendiente").values(tope=nuevo)
+        .execution_options(synchronize_session=False)
+    )
+    if resultado.rowcount != 1:
+        db.rollback()
+        db.refresh(inv)
+        return editar_tope(db, admin, inv, texto)
+    auditar(db, admin, "tope_editado", "invitacion", inv.id, anterior=str(anterior), nuevo=str(nuevo))
     db.commit()
+    db.refresh(inv)
     return nuevo
+
+
+def deshabilitar_cuenta(db: Session, admin: Usuario, inv: Invitacion, texto_nota: str) -> None:
+    """Saca el tope de una cuenta que ya usó su invitación (link reenviado o robado, cuenta equivocada).
+    La cuenta vuelve a "puede mirar pero no pedir". Luna la rehabilita poniéndole un tope."""
+    if inv.estado != "usada" or inv.usuario is None:
+        raise InvitacionInvalida({"nota": "Solo se deshabilita una cuenta que ya usó su invitación."})
+    cuenta = inv.usuario
+    if cuenta.deshabilitada_en is not None:
+        raise InvitacionInvalida({"nota": "Esa cuenta ya está deshabilitada."})
+    nota = texto_libre_valido(texto_nota, LARGO_NOTA)
+    if not nota:
+        raise InvitacionInvalida({"nota": "Contá por qué la deshabilitás (queda registrado)."})
+    anterior = cuenta.tope_efectivo
+    cuenta.tope_efectivo = None
+    cuenta.deshabilitada_en = ahora()
+    cuenta.nota_deshabilitacion = nota  # cifrada; la auditoría lleva solo el tope anterior
+    auditar(db, admin, "cuenta_deshabilitada", "usuario", cuenta.id, tope_anterior=str(anterior))
+    db.commit()
 
 
 # ── Uso (cliente) ─────────────────────────────────────────────────────────
 def usar_invitacion(db: Session, token_hash: str, usuario: Usuario, ip: str) -> ResultadoUso:
+    """Ata la invitación a la cuenta. Cada intento que no sirve queda en `intento_rechazado`."""
     inv = buscar_por_hash(db, token_hash)
-    if inv is None:
-        return ResultadoUso.NO_VALIDA
-    if inv.usuario_id == usuario.id:
+    if inv is not None and inv.usuario_id == usuario.id:
         return ResultadoUso.USADA  # volvió a abrir su propio link: no es un reuso
+    if usuario.deshabilitada_en is not None:
+        # Luna la deshabilitó: otro link no la rehabilita (eso lo decide Luna desde el panel).
+        registrar_intento(db, usuario, "invitacion_cuenta_ya_habilitada", ip, invitacion_id=inv.id if inv else None)
+        return ResultadoUso.NO_VALIDA
     if esta_habilitado(usuario) or invitacion_de(db, usuario) is not None:
+        # Una cuenta habilitada que junta links ajenos: el link no se consume (queda para su destinatario).
+        registrar_intento(db, usuario, "invitacion_cuenta_ya_habilitada", ip, invitacion_id=inv.id if inv else None)
         return ResultadoUso.YA_HABILITADA
+    if inv is None:
+        registrar_intento(db, usuario, "invitacion_no_valida", ip)
+        return ResultadoUso.NO_VALIDA
 
     momento = ahora()
     try:
-        resultado = db.execute(
+        # RETURNING: el tope se lee en el mismo UPDATE (si Luna lo cambia en ese instante, no queda el viejo).
+        fila = db.execute(
             update(Invitacion)
             .where(Invitacion.id == inv.id, Invitacion.estado == "pendiente", Invitacion.vence_en > momento)
             .values(estado="usada", usuario_id=usuario.id, usada_en=momento)
+            .returning(Invitacion.tope)
             .execution_options(synchronize_session=False)
-        )
+        ).first()
     except IntegrityError:
         # La misma cuenta usando dos links a la vez: `usuario_id` único deja pasar solo uno.
         db.rollback()
         return ResultadoUso.YA_HABILITADA
-    if resultado.rowcount != 1:
+    if fila is None:
         db.rollback()
         db.refresh(inv)
-        if inv.estado == "usada" and inv.usuario_id != usuario.id:
-            registrar_intento(db, usuario, "invitacion_reuso", ip, invitacion_id=inv.id)
+        motivo = "invitacion_reuso" if inv.estado == "usada" else "invitacion_no_valida"
+        registrar_intento(db, usuario, motivo, ip, invitacion_id=inv.id)
         return ResultadoUso.NO_VALIDA
-    usuario.tope_efectivo = inv.tope
+    usuario.tope_efectivo = fila.tope
     db.commit()
     db.refresh(inv)
     return ResultadoUso.USADA

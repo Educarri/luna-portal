@@ -14,7 +14,13 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy import delete, or_, select, update
 from sqlalchemy.orm import Session
 
-from app.core.config import SESION_ABSOLUTA, SESION_ADMIN_ABSOLUTA, SESION_ADMIN_INACTIVIDAD, SESION_INACTIVIDAD
+from app.core.config import (
+    ADMIN_AUTH_MAX_EDAD,
+    SESION_ABSOLUTA,
+    SESION_ADMIN_ABSOLUTA,
+    SESION_ADMIN_INACTIVIDAD,
+    SESION_INACTIVIDAD,
+)
 from app.models.usuario import Sesion, Usuario
 
 
@@ -45,13 +51,17 @@ def crear_sesion(db: Session, usuario: Usuario, *, es_admin: bool = False, auth_
     """Crea una sesión y devuelve el token en claro (solo va a la cookie)."""
     token = secrets.token_urlsafe(32)
     momento = ahora()
+    expira = momento + duracion_absoluta(es_admin)
+    if es_admin and auth_time is not None:
+        # Nunca más de 12 h desde la última vez que Luna puso la contraseña en Google.
+        expira = min(expira, auth_time + ADMIN_AUTH_MAX_EDAD)
     db.add(Sesion(
         token_hash=_hash(token),
         csrf_token=secrets.token_urlsafe(32),
         usuario_id=usuario.id,
         creada_en=momento,
         ultimo_uso=momento,
-        expira_en=momento + duracion_absoluta(es_admin),
+        expira_en=expira,
         es_admin=es_admin,
         auth_time=auth_time,
     ))

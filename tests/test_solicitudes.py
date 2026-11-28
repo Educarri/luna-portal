@@ -315,6 +315,21 @@ def test_dni_con_solicitud_activa_de_otra_cuenta_da_mensaje_generico(client, db,
     assert intento.cuil_hmac == primera.cuil_hmac and intento.cbu_hmac == primera.cbu_hmac
 
 
+def test_pasarse_del_tope_no_revela_si_el_dni_tiene_una_activa(client, db, tarifas):
+    """Revisión: con el tope antes que el DNI, un CUIL con solicitud activa y uno libre dan la misma respuesta."""
+    primera = _segunda_cuenta_mismo_dni(client, db)
+    con_activa = enviar(client, db, efectivo="900000")
+    libre = enviar(client, db, efectivo="900000", dni="12345678", cuil="20123456786")
+    assert con_activa.status_code == libre.status_code == 409
+    assert "Tu monto máximo es $300.000" in con_activa.text and "Tu monto máximo es $300.000" in libre.text
+    assert MENSAJE_GENERICO not in con_activa.text
+    intentos = db.scalars(select(IntentoRechazado).order_by(IntentoRechazado.creado_en)).all()
+    assert [i.motivo for i in intentos] == ["supera_tope", "supera_tope"]
+    assert intentos[0].solicitud_existente_id == primera.id and intentos[1].solicitud_existente_id is None
+    assert intentos[0].efectivo == Decimal("900000") and intentos[0].dni_hmac == primera.dni_hmac
+    assert intentos[0].telefono_hmac == primera.telefono_hmac
+
+
 def test_intento_rechazado_no_guarda_datos_en_claro(client, db, tarifas):
     _segunda_cuenta_mismo_dni(client, db)
     enviar(client, db)

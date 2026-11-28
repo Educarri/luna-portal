@@ -24,7 +24,8 @@ app.add_middleware(HeadersSeguridadMiddleware)
 app.add_middleware(
     SessionMiddleware,
     secret_key=SECRET_KEY,
-    session_cookie="luna_oauth",
+    # En producción con prefijo __Host-: un subdominio no puede plantar una cookie propia (fijación).
+    session_cookie="__Host-luna_oauth" if ES_PROD else "luna_oauth",
     max_age=600,
     same_site="lax",
     https_only=ES_PROD,

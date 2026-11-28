@@ -71,6 +71,12 @@ def _render_form(request, activa, sim, valores=None, errores=None, error_general
     )
 
 
+def _no_es_admin(activa: SesionActiva | None) -> None:
+    # La sesión del panel no se usa como cliente: no mezcla roles ni ensucia la auditoría.
+    if activa is not None and activa.sesion.es_admin:
+        raise HTTPException(status_code=403, detail="Salí del panel para pedir un adelanto.")
+
+
 def _sin_invitacion(request: Request, activa: SesionActiva, status: int = 200):
     return templates.TemplateResponse(request, "solicitud_sin_invitacion.html", contexto_sesion(activa), status_code=status)
 
@@ -85,6 +91,7 @@ def nueva(
 ):
     if activa is None:
         return _al_login(request)
+    _no_es_admin(activa)
     if not esta_habilitado(activa.usuario):
         return _sin_invitacion(request, activa)
     if solicitud_activa_del_usuario(db, activa.usuario) is not None:
@@ -110,6 +117,7 @@ async def enviar(
     activa: SesionActiva = Depends(verificar_csrf),
     db: Session = Depends(get_db),
 ):
+    _no_es_admin(activa)
     exigir_limite(f"solicitud-usuario:{activa.usuario.id}", 20, 3600)
     if not esta_habilitado(activa.usuario):
         # La interfaz no ofrece el formulario, pero el servidor lo valida igual.

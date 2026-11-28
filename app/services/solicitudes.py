@@ -100,17 +100,22 @@ def crear_solicitud(
     cbu_h = indice_ciego("cbu", datos.cbu)
     tel_h = indice_ciego("telefono", datos.telefono)
 
+    hmacs = {"dni_hmac": dni_h, "cuil_hmac": cuil_h, "cbu_hmac": cbu_h, "telefono_hmac": tel_h}
     existente = solicitud_activa_misma_persona(db, dni_h, cuil_h)
+
+    # El tope va ANTES que el chequeo del DNI: si no, pedir más que el tope con un CUIL ajeno servía para saber
+    # si ese DNI tiene una solicitud activa (mensaje de tope vs. genérico) sin crear nada. El tope es de la
+    # cuenta (lo fija Luna), no del DNI. Si además había una activa, el intento la referencia igual.
+    if usuario.tope_efectivo is None or sim.efectivo > usuario.tope_efectivo:
+        registrar_intento(db, usuario, "supera_tope", evidencia.ip, efectivo=sim.efectivo,
+                          solicitud_existente_id=existente.id if existente else None, **hmacs)
+        raise SolicitudRechazada(mensaje_tope(usuario.tope_efectivo or 0))
+
     if existente is not None:
         # F4/F5: respuesta genérica; el intento queda registrado sobre la solicitud existente (alerta en /admin).
-        registrar_intento(db, usuario, "cuil_con_solicitud_activa", evidencia.ip, cuil_hmac=cuil_h, cbu_hmac=cbu_h,
-                          solicitud_existente_id=existente.id)
+        registrar_intento(db, usuario, "cuil_con_solicitud_activa", evidencia.ip, efectivo=sim.efectivo,
+                          solicitud_existente_id=existente.id, **hmacs)
         raise SolicitudRechazada(MENSAJE_GENERICO)
-
-    # Tope de la cuenta (lo fija Luna en la invitación), no del DNI: el DNI de un buen cliente no lo levanta.
-    if usuario.tope_efectivo is None or sim.efectivo > usuario.tope_efectivo:
-        registrar_intento(db, usuario, "supera_tope", evidencia.ip, cuil_hmac=cuil_h, cbu_hmac=cbu_h)
-        raise SolicitudRechazada(mensaje_tope(usuario.tope_efectivo or 0))
 
     momento = ahora()
     solicitud = Solicitud(
@@ -156,8 +161,8 @@ def crear_solicitud(
         if solicitud_activa_del_usuario(db, usuario) is not None:
             raise SolicitudRechazada(MENSAJE_EN_CURSO) from exc
         existente = solicitud_activa_misma_persona(db, dni_h, cuil_h)
-        registrar_intento(db, usuario, "cuil_con_solicitud_activa", evidencia.ip, cuil_hmac=cuil_h, cbu_hmac=cbu_h,
-                          solicitud_existente_id=existente.id if existente else None)
+        registrar_intento(db, usuario, "cuil_con_solicitud_activa", evidencia.ip, efectivo=sim.efectivo,
+                          solicitud_existente_id=existente.id if existente else None, **hmacs)
         raise SolicitudRechazada(MENSAJE_GENERICO) from exc
     return solicitud
 

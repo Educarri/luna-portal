@@ -22,7 +22,8 @@ SUB_ADMIN = "sub-luna"
 
 def loguear_admin(client, sub=SUB_ADMIN, auth_time="ahora", **extra):
     """Como lo haría el navegador: /admin/login (marca el modo admin) y el callback de Google."""
-    client.get("/admin/login", follow_redirects=False)
+    inicio = client.get("/admin/login", follow_redirects=False)
+    state = parse_qs(urlsplit(inicio.headers["location"]).query)["state"][0]
     if auth_time == "ahora":
         auth_time = int(time.time()) - 60
     datos = claims(sub=sub, email="luna@example.com", name="Luna", **extra)
@@ -30,7 +31,7 @@ def loguear_admin(client, sub=SUB_ADMIN, auth_time="ahora", **extra):
         datos["auth_time"] = auth_time
     token = {"access_token": "x", "userinfo": datos}
     with patch.object(auth_mod.oauth.google, "authorize_access_token", AsyncMock(return_value=token)):
-        return client.get("/auth/callback?code=abc&state=xyz", follow_redirects=False)
+        return client.get(f"/auth/callback?code=abc&state={state}", follow_redirects=False)
 
 
 def csrf_actual(db, client):
@@ -157,3 +158,27 @@ def test_logout_del_admin(client, db):
     r = client.post("/auth/logout", data={"csrf_token": csrf_actual(db, client)}, headers=ORIGEN, follow_redirects=False)
     assert r.status_code == 303
     assert client.get("/admin", follow_redirects=False).headers["location"] == "/admin/login"
+
+
+# ── Arreglos de la revisión ───────────────────────────────────────────────
+def test_modo_admin_atado_al_state_de_su_flujo(client, db):
+    """Un /admin/login abierto (por ejemplo desde otro sitio) no convierte en admin otro callback."""
+    client.get("/admin/login", follow_redirects=False)
+    token = {"access_token": "x", "userinfo": {**claims(sub=SUB_ADMIN), "auth_time": int(time.time())}}
+    with patch.object(auth_mod.oauth.google, "authorize_access_token", AsyncMock(return_value=token)):
+        client.get("/auth/callback?code=abc&state=otro-state", follow_redirects=False)
+    assert db.scalars(select(Sesion)).one().es_admin is False
+
+
+def test_sesion_admin_no_dura_mas_de_12_horas_desde_la_contrasena(client, db):
+    loguear_admin(client, auth_time=int(time.time()) - 10 * 3600)  # puso la contraseña hace 10 h
+    sesion = db.scalars(select(Sesion)).one()
+    restante = sesiones._aware(sesion.expira_en) - sesiones.ahora()
+    assert timedelta(hours=1, minutes=55) < restante <= timedelta(hours=2)
+
+
+def test_logout_del_admin_queda_auditado(client, db):
+    loguear_admin(client)
+    client.post("/auth/logout", data={"csrf_token": csrf_actual(db, client)}, headers=ORIGEN)
+    acciones = [a.accion for a in db.scalars(select(Auditoria).order_by(Auditoria.creado_en))]
+    assert acciones == ["admin_login", "admin_logout"]

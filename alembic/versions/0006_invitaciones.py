@@ -18,10 +18,15 @@ down_revision = "0005"
 branch_labels = None
 depends_on = None
 
+INDICES_INTENTO = ("usuario_id", "dni_hmac", "cuil_hmac", "cbu_hmac", "telefono_hmac", "ip_hmac",
+                   "solicitud_existente_id", "invitacion_id")
+
 
 def upgrade() -> None:
     with op.batch_alter_table("usuario") as batch:
         batch.add_column(sa.Column("tope_efectivo", sa.Numeric(12, 2)))
+        batch.add_column(sa.Column("deshabilitada_en", sa.DateTime(timezone=True)))
+        batch.add_column(sa.Column("nota_deshabilitacion", sa.Text()))
 
     op.create_table(
         "invitacion",
@@ -51,25 +56,32 @@ def upgrade() -> None:
         sa.Column("creado_en", sa.DateTime(timezone=True), nullable=False),
         sa.Column("usuario_id", sa.Uuid(), sa.ForeignKey("usuario.id", ondelete="RESTRICT"), nullable=False),
         sa.Column("motivo", sa.String(40), nullable=False),
+        sa.Column("dni_hmac", sa.String(64)),
         sa.Column("cuil_hmac", sa.String(64)),
         sa.Column("cbu_hmac", sa.String(64)),
+        sa.Column("telefono_hmac", sa.String(64)),
         sa.Column("ip", sa.Text(), nullable=False),
+        sa.Column("ip_hmac", sa.String(64), nullable=False),
+        sa.Column("efectivo", sa.Numeric(12, 2)),
         sa.Column("solicitud_existente_id", sa.Uuid(), sa.ForeignKey("solicitud.id", ondelete="RESTRICT")),
         sa.Column("invitacion_id", sa.Uuid(), sa.ForeignKey("invitacion.id", ondelete="RESTRICT")),
         sa.CheckConstraint(
-            "motivo IN ('sin_invitacion', 'invitacion_reuso', 'cuil_con_solicitud_activa', 'supera_tope')",
+            "motivo IN ('sin_invitacion', 'invitacion_reuso', 'cuil_con_solicitud_activa', 'supera_tope', "
+            "'invitacion_no_valida', 'invitacion_cuenta_ya_habilitada')",
             name="ck_intento_motivo",
         ),
     )
-    for columna in ("usuario_id", "cuil_hmac", "cbu_hmac", "solicitud_existente_id", "invitacion_id"):
+    for columna in INDICES_INTENTO:
         op.create_index(f"ix_intento_rechazado_{columna}", "intento_rechazado", [columna])
 
 
 def downgrade() -> None:
-    for columna in ("invitacion_id", "solicitud_existente_id", "cbu_hmac", "cuil_hmac", "usuario_id"):
+    for columna in reversed(INDICES_INTENTO):
         op.drop_index(f"ix_intento_rechazado_{columna}", table_name="intento_rechazado")
     op.drop_table("intento_rechazado")
     op.drop_index("ix_invitacion_recomendado_por_usuario_id", table_name="invitacion")
     op.drop_table("invitacion")
     with op.batch_alter_table("usuario") as batch:
+        batch.drop_column("nota_deshabilitacion")
+        batch.drop_column("deshabilitada_en")
         batch.drop_column("tope_efectivo")

@@ -13,6 +13,7 @@ from decimal import Decimal
 from sqlalchemy import Boolean, DateTime, ForeignKey, Numeric, String, Uuid, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from app.core.cifrado import TextoCifrado
 from app.db.session import Base
 
 
@@ -28,6 +29,9 @@ class Usuario(Base):
     # Tope de efectivo de la cuenta (piloto): se copia de la invitación al usarla y Luna lo edita en /admin.
     # None = cuenta sin invitación: puede mirar, pero no pedir.
     tope_efectivo: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))
+    # Luna puede deshabilitar una cuenta ya habilitada (link reenviado o robado, cuenta equivocada).
+    deshabilitada_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    nota_deshabilitacion: Mapped[str | None] = mapped_column(TextoCifrado)
 
     sesiones: Mapped[list["Sesion"]] = relationship(back_populates="usuario")
 

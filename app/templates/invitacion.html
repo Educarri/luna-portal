@@ -4,15 +4,15 @@
 <section class="tarjeta">
   <h1>Luna te invitó a pedir tu adelanto</h1>
   {% if usuario %}
-  <p>Vas a habilitar tu cuenta <strong>{{ usuario.email }}</strong> con este link. Es de un solo uso.</p>
-  <form action="/invitacion/{{ token }}" method="post">
+  <p>Vas a habilitar la cuenta <strong>{{ usuario.email }}</strong> con este link. Es de un solo uso.</p>
+  <form action="/invitacion" method="post">
     <input type="hidden" name="csrf_token" value="{{ csrf }}">
-    <button type="submit" class="boton boton-oro">Usar esta invitación con mi cuenta</button>
+    <button type="submit" class="boton boton-oro">Sí, habilitar esta cuenta</button>
   </form>
-  <p class="aviso">¿No es tu cuenta? Salí y volvé a abrir el link.</p>
+  <p class="aviso">¿No es tu cuenta? Salí, volvé a abrir el link y entrá con la tuya.</p>
   {% else %}
   <p>Para continuar, entrá con tu cuenta de Google. El link es personal y de un solo uso.</p>
-  <a class="boton boton-oro" href="/auth/login">Entrar con Google</a>
+  <a class="boton boton-oro" href="/auth/login?siguiente=/invitacion">Entrar con Google</a>
   {% endif %}
 </section>
 <p class="aviso-phishing"><strong>Recordá:</strong> Luna nunca te pide pagos por adelantado.</p>

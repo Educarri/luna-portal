@@ -26,13 +26,12 @@ from app.core.config import (
     GOOGLE_REDIRECT_URI,
 )
 from app.core.deps import verificar_csrf
-from app.core.limites import ip_cliente, limitar_por_ip
+from app.core.limites import limitar_por_ip
 from app.core.templates import templates
 from app.db.session import get_db
 from app.models.usuario import Usuario
-from app.routes.invitaciones import CLAVE_SESION as CLAVE_INVITACION, destino_tras_usar
+from app.routes.invitaciones import CLAVE_SESION as CLAVE_INVITACION
 from app.services.auditoria import auditar
-from app.services.invitaciones import usar_invitacion
 from app.services.sesiones import SesionActiva, ahora, crear_sesion, duracion_absoluta, revocar_sesion
 
 log = logging.getLogger(__name__)
@@ -64,6 +63,8 @@ def auth_time_reciente(valor) -> datetime | None:
 
 def destino_seguro(siguiente: str | None) -> str:
     """Solo rutas internas conocidas (evita redirecciones abiertas a otros sitios)."""
+    if siguiente == "/invitacion":
+        return siguiente
     if (
         siguiente
         and len(siguiente) <= 300
@@ -100,7 +101,11 @@ async def callback(request: Request, db: Session = Depends(get_db)):
     if datos.get("email_verified") is not True or not datos.get("email"):
         return _error(request, "Tu cuenta de Google no tiene el email verificado.", status=403)
 
-    es_admin = request.session.get("modo") == "admin"
+    # Modo admin solo si ESTE callback corresponde al flujo que empezó /admin/login (mismo `state`): un
+    # /admin/login abierto en otra pestaña no convierte en admin un login de cliente que estaba en curso.
+    estado_admin = request.session.get("admin_state")
+    es_admin = (request.session.get("modo") == "admin" and isinstance(estado_admin, str)
+                and request.query_params.get("state") == estado_admin)
     auth_time = None
     if es_admin:
         # Se verifica antes de crear o tocar nada: una cuenta fuera de la allowlist no deja rastro.
@@ -126,14 +131,15 @@ async def callback(request: Request, db: Session = Depends(get_db)):
     # Siempre sesión nueva; la anterior (si había) se revoca.
     revocar_sesion(db, request.cookies.get(COOKIE_SESION))
     siguiente = "/admin" if es_admin else destino_seguro(request.session.get("siguiente"))
-    invitacion_hash = request.session.get(CLAVE_INVITACION)
+    invitacion_pendiente = request.session.get(CLAVE_INVITACION)
     request.session.clear()
+    if not es_admin and invitacion_pendiente is not None:
+        # Vino desde un link: la invitación NO se consume acá. Vuelve a /invitacion, donde la persona confirma
+        # con qué cuenta la usa (si el link se abrió en un navegador ajeno, el dueño de la cuenta lo ve).
+        request.session[CLAVE_INVITACION] = invitacion_pendiente
     if es_admin:
         auditar(db, usuario, "admin_login")  # se guarda en el mismo commit que la sesión
     nuevo_token = crear_sesion(db, usuario, es_admin=es_admin, auth_time=auth_time)
-    if not es_admin and isinstance(invitacion_hash, str):
-        # Vino desde un link de invitación: se ata a esta cuenta (o se informa que no es válido).
-        siguiente = destino_tras_usar(usar_invitacion(db, invitacion_hash, usuario, ip_cliente(request)))
 
     respuesta = RedirectResponse(siguiente, status_code=303)
     respuesta.set_cookie(
@@ -150,6 +156,8 @@ async def callback(request: Request, db: Session = Depends(get_db)):
 
 @router.post("/logout")
 def logout(request: Request, activa: SesionActiva = Depends(verificar_csrf), db: Session = Depends(get_db)):
+    if activa.sesion.es_admin:
+        auditar(db, activa.usuario, "admin_logout")  # se guarda con el commit de revocar_sesion
     revocar_sesion(db, request.cookies.get(COOKIE_SESION))
     respuesta = RedirectResponse("/", status_code=303)
     respuesta.delete_cookie(COOKIE_SESION, path="/", httponly=True, secure=ES_PROD, samesite="lax")
