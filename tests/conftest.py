@@ -14,6 +14,7 @@ os.environ["DATOS_HMAC_CLAVE"] = "hmac-de-test-" + "y" * 40
 os.environ["TOPE_CLIENTE_NUEVO"] = "300000"
 os.environ["SIM_MONTO_MIN"] = "10000"
 os.environ["SIM_MONTO_MAX"] = "1000000"
+os.environ["ADMIN_SUBS"] = "sub-luna, sub-otra-admin"
 
 import pytest
 from fastapi.testclient import TestClient

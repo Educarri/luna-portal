@@ -9,7 +9,7 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException
 
 from app.core.templates import contexto_sesion, templates
-from app.routes import auth, publico, solicitudes
+from app.routes import admin, auth, publico, solicitudes
 
 app = FastAPI(
     title="Luna Servicios — Portal",
@@ -33,6 +33,7 @@ app.mount("/static", StaticFiles(directory=str(BASE_DIR / "static")), name="stat
 app.include_router(publico.router)
 app.include_router(auth.router)
 app.include_router(solicitudes.router)
+app.include_router(admin.router)
 
 TITULOS_ERROR = {
     401: "Tenés que iniciar sesión",

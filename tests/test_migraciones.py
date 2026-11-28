@@ -185,3 +185,25 @@ def test_0004_cbu_viejo_con_digitos_no_ascii_aborta(conexion):
     assert str(sid) in mensaje and "CBU" in mensaje
     conexion.rollback()
     assert revision_actual(conexion) == "0003"
+
+
+def test_head_coincide_con_los_modelos(conexion):
+    """Después de todas las migraciones, el esquema es el que declaran los modelos (nada olvidado en una migración)."""
+    from alembic.autogenerate import compare_metadata
+    from alembic.migration import MigrationContext
+
+    import app.models  # noqa: F401
+    from app.db.session import Base
+
+    migrar(conexion, "upgrade", "head")
+    diferencias = compare_metadata(MigrationContext.configure(conexion), Base.metadata)
+    assert diferencias == [], diferencias
+
+
+def test_downgrade_completo_y_vuelta(conexion):
+    migrar(conexion, "upgrade", "head")
+    migrar(conexion, "downgrade", "base")
+    migrar(conexion, "upgrade", "head")
+    from alembic.script import ScriptDirectory
+    head = ScriptDirectory(str(RAIZ / "alembic")).get_current_head()
+    assert revision_actual(conexion) == head

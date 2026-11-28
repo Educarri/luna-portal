@@ -3,9 +3,11 @@ Login con Google (OpenID Connect, Authorization Code + PKCE).
 
 Authlib valida en el callback: `state`, PKCE, firma del id_token contra el JWKS de Google,
 `aud`, `exp`/`iat` y `nonce`. Acá se agrega: `iss` de Google y `email_verified`.
+Para /admin (modo "admin", iniciado en /admin/login): `sub` en la allowlist y `auth_time` reciente.
 Nunca se loguean tokens ni datos del usuario.
 """
 import logging
+from datetime import datetime, timezone
 
 from authlib.integrations.starlette_client import OAuth, OAuthError
 from fastapi import APIRouter, Depends, Request
@@ -14,20 +16,22 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.config import (
+    ADMIN_AUTH_MAX_EDAD,
+    ADMIN_SUBS,
     COOKIE_SESION,
     ES_PROD,
     GOOGLE_CLIENT_ID,
     GOOGLE_CLIENT_SECRET,
     GOOGLE_ISSUERS,
     GOOGLE_REDIRECT_URI,
-    SESION_ABSOLUTA,
 )
 from app.core.deps import verificar_csrf
 from app.core.limites import limitar_por_ip
 from app.core.templates import templates
 from app.db.session import get_db
 from app.models.usuario import Usuario
-from app.services.sesiones import SesionActiva, ahora, crear_sesion, revocar_sesion
+from app.services.auditoria import auditar
+from app.services.sesiones import SesionActiva, ahora, crear_sesion, duracion_absoluta, revocar_sesion
 
 log = logging.getLogger(__name__)
 router = APIRouter(prefix="/auth")
@@ -46,6 +50,16 @@ def _error(request: Request, mensaje: str, status: int = 400):
     return templates.TemplateResponse(request, "error_login.html", {"mensaje": mensaje}, status_code=status)
 
 
+def auth_time_reciente(valor) -> datetime | None:
+    """`auth_time` del id_token (segundos epoch) si es de hace ADMIN_AUTH_MAX_EDAD o menos (1 min de tolerancia)."""
+    if isinstance(valor, bool) or not isinstance(valor, int):
+        return None
+    edad = ahora().timestamp() - valor
+    if not -60 <= edad <= ADMIN_AUTH_MAX_EDAD.total_seconds():
+        return None
+    return datetime.fromtimestamp(valor, tz=timezone.utc)
+
+
 def destino_seguro(siguiente: str | None) -> str:
     """Solo rutas internas conocidas (evita redirecciones abiertas a otros sitios)."""
     if (
@@ -61,6 +75,7 @@ def destino_seguro(siguiente: str | None) -> str:
 
 @router.get("/login", dependencies=[Depends(limitar_por_ip("login", 20, 600))])
 async def login(request: Request, siguiente: str = ""):
+    request.session["modo"] = "cliente"
     request.session["siguiente"] = destino_seguro(siguiente)
     return await oauth.google.authorize_redirect(request, GOOGLE_REDIRECT_URI, prompt="select_account")
 
@@ -83,6 +98,20 @@ async def callback(request: Request, db: Session = Depends(get_db)):
     if datos.get("email_verified") is not True or not datos.get("email"):
         return _error(request, "Tu cuenta de Google no tiene el email verificado.", status=403)
 
+    es_admin = request.session.get("modo") == "admin"
+    auth_time = None
+    if es_admin:
+        # Se verifica antes de crear o tocar nada: una cuenta fuera de la allowlist no deja rastro.
+        if datos["sub"] not in ADMIN_SUBS:
+            log.warning("admin: login con una cuenta fuera de la allowlist")
+            request.session.clear()
+            return _error(request, "Esta cuenta no tiene acceso al panel.", status=403)
+        auth_time = auth_time_reciente(datos.get("auth_time"))
+        if auth_time is None:
+            log.warning("admin: auth_time ausente o viejo")
+            request.session.clear()
+            return _error(request, "Por seguridad, volvé a ingresar tu contraseña de Google.", status=403)
+
     usuario = db.scalars(select(Usuario).where(Usuario.google_sub == datos["sub"])).first()
     if usuario is None:
         usuario = Usuario(google_sub=datos["sub"], email="", nombre="")
@@ -94,15 +123,17 @@ async def callback(request: Request, db: Session = Depends(get_db)):
 
     # Siempre sesión nueva; la anterior (si había) se revoca.
     revocar_sesion(db, request.cookies.get(COOKIE_SESION))
-    siguiente = destino_seguro(request.session.get("siguiente"))
+    siguiente = "/admin" if es_admin else destino_seguro(request.session.get("siguiente"))
     request.session.clear()
-    nuevo_token = crear_sesion(db, usuario)
+    if es_admin:
+        auditar(db, usuario, "admin_login")  # se guarda en el mismo commit que la sesión
+    nuevo_token = crear_sesion(db, usuario, es_admin=es_admin, auth_time=auth_time)
 
     respuesta = RedirectResponse(siguiente, status_code=303)
     respuesta.set_cookie(
         COOKIE_SESION,
         nuevo_token,
-        max_age=int(SESION_ABSOLUTA.total_seconds()),
+        max_age=int(duracion_absoluta(es_admin).total_seconds()),
         httponly=True,
         secure=ES_PROD,
         samesite="lax",

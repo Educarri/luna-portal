@@ -31,8 +31,8 @@ templates.env.filters["enmascarar"] = _enmascarar
 def contexto_sesion(activa) -> dict:
     """Lo que base.html necesita para el encabezado: usuario logueado y token CSRF."""
     if activa is None:
-        return {"usuario": None, "csrf": None}
-    return {"usuario": activa.usuario, "csrf": activa.sesion.csrf_token}
+        return {"usuario": None, "csrf": None, "es_admin": False}
+    return {"usuario": activa.usuario, "csrf": activa.sesion.csrf_token, "es_admin": activa.sesion.es_admin}
 
 
 templates.env.filters["porcentaje"] = lambda fraccion: f"{fraccion * 100:.2f}".replace(".", ",") + " %"

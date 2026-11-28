@@ -6,7 +6,7 @@ from urllib.parse import urlsplit
 from fastapi import Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 
-from app.core.config import BASE_URL, COOKIE_SESION
+from app.core.config import ADMIN_SUBS, BASE_URL, COOKIE_SESION
 from app.db.session import get_db
 from app.services.sesiones import SesionActiva, csrf_valido, obtener_sesion
 
@@ -51,4 +51,24 @@ async def verificar_csrf(request: Request, activa: SesionActiva = Depends(requer
         token = valor if isinstance(valor, str) else None
     if not csrf_valido(activa.sesion, token):
         raise error
+    return activa
+
+
+# ── /admin ────────────────────────────────────────────────────────────────
+def es_sesion_admin(activa: SesionActiva | None) -> bool:
+    """Sesión creada por /admin/login y `sub` todavía en la allowlist (se revisa en cada request)."""
+    return activa is not None and activa.sesion.es_admin and activa.usuario.google_sub in ADMIN_SUBS
+
+
+def requerir_admin(activa: SesionActiva | None = Depends(sesion_opcional)) -> SesionActiva:
+    if activa is None:
+        raise HTTPException(status_code=401, detail="Iniciá sesión en el panel para continuar.")
+    if not es_sesion_admin(activa):
+        raise HTTPException(status_code=403, detail="No tenés acceso a esta sección.")
+    return activa
+
+
+async def verificar_csrf_admin(activa: SesionActiva = Depends(verificar_csrf)) -> SesionActiva:
+    if not es_sesion_admin(activa):
+        raise HTTPException(status_code=403, detail="No tenés acceso a esta sección.")
     return activa

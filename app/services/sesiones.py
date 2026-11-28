@@ -14,7 +14,7 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy import delete, or_, select, update
 from sqlalchemy.orm import Session
 
-from app.core.config import SESION_ABSOLUTA, SESION_INACTIVIDAD
+from app.core.config import SESION_ABSOLUTA, SESION_ADMIN_ABSOLUTA, SESION_ADMIN_INACTIVIDAD, SESION_INACTIVIDAD
 from app.models.usuario import Sesion, Usuario
 
 
@@ -37,7 +37,11 @@ class SesionActiva:
     usuario: Usuario
 
 
-def crear_sesion(db: Session, usuario: Usuario) -> str:
+def duracion_absoluta(es_admin: bool) -> timedelta:
+    return SESION_ADMIN_ABSOLUTA if es_admin else SESION_ABSOLUTA
+
+
+def crear_sesion(db: Session, usuario: Usuario, *, es_admin: bool = False, auth_time: datetime | None = None) -> str:
     """Crea una sesión y devuelve el token en claro (solo va a la cookie)."""
     token = secrets.token_urlsafe(32)
     momento = ahora()
@@ -47,7 +51,9 @@ def crear_sesion(db: Session, usuario: Usuario) -> str:
         usuario_id=usuario.id,
         creada_en=momento,
         ultimo_uso=momento,
-        expira_en=momento + SESION_ABSOLUTA,
+        expira_en=momento + duracion_absoluta(es_admin),
+        es_admin=es_admin,
+        auth_time=auth_time,
     ))
     db.commit()
     return token
@@ -60,7 +66,8 @@ def obtener_sesion(db: Session, token: str | None) -> SesionActiva | None:
     if sesion is None or sesion.revocada:
         return None
     momento = ahora()
-    if momento >= _aware(sesion.expira_en) or momento - _aware(sesion.ultimo_uso) >= SESION_INACTIVIDAD:
+    inactividad = SESION_ADMIN_INACTIVIDAD if sesion.es_admin else SESION_INACTIVIDAD
+    if momento >= _aware(sesion.expira_en) or momento - _aware(sesion.ultimo_uso) >= inactividad:
         sesion.revocada = True
         db.commit()
         return None
