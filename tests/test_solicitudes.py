@@ -7,6 +7,7 @@ from sqlalchemy import select, text
 
 from app.core.config import COOKIE_SESION
 from app.models import IntentoRechazado, Sesion, Solicitud, Usuario
+from app.services.solicitudes import MENSAJE_EN_CURSO, MENSAJE_GENERICO
 from tests.ayudas import habilitar, usuario_de_la_sesion
 from tests.test_auth import loguear
 from tests.test_validaciones import FORM_OK
@@ -195,7 +196,7 @@ def test_una_solicitud_activa_por_dni_aunque_cambie_la_cuenta(client, db, tarifa
     enviar(client, db)
     loguear(client, sub="otra-cuenta", email="otra@example.com")
     r = enviar(client, db)
-    assert r.status_code == 409 and "Ya hay una solicitud en curso con ese DNI" in r.text
+    assert r.status_code == 409 and MENSAJE_GENERICO in r.text
     assert len(db.scalars(select(Solicitud)).all()) == 1
 
 
@@ -290,6 +291,78 @@ def test_indice_unico_por_cuil(client, db, tarifas):
     db.commit()
     db.add(Solicitud(**copia))
     db.commit()
+
+
+# ── F4/F5: respuesta uniforme e intento registrado ────────────────────────
+def _segunda_cuenta_mismo_dni(client, db):
+    loguear(client)
+    enviar(client, db)
+    primera = db.scalars(select(Solicitud)).one()
+    loguear(client, sub="otra-cuenta", email="otra@example.com")
+    return primera
+
+
+def test_dni_con_solicitud_activa_de_otra_cuenta_da_mensaje_generico(client, db, tarifas):
+    primera = _segunda_cuenta_mismo_dni(client, db)
+    r = enviar(client, db)
+    assert r.status_code == 409 and MENSAJE_GENERICO in r.text
+    # Nada que revele que ese DNI ya tiene una solicitud.
+    for texto in ("con ese DNI", "ya tiene", "en curso", "Si no la hiciste vos"):
+        assert texto not in r.text
+    intento = db.scalars(select(IntentoRechazado)).one()
+    assert intento.motivo == "cuil_con_solicitud_activa" and intento.solicitud_existente_id == primera.id
+    assert intento.usuario_id == usuario_de_la_sesion(db, client).id
+    assert intento.cuil_hmac == primera.cuil_hmac and intento.cbu_hmac == primera.cbu_hmac
+
+
+def test_intento_rechazado_no_guarda_datos_en_claro(client, db, tarifas):
+    _segunda_cuenta_mismo_dni(client, db)
+    enviar(client, db)
+    fila = " ".join(str(v) for v in db.execute(text("SELECT * FROM intento_rechazado")).one())
+    for dato in ("30123456", "27301234568", "2850590940090418135201", "testclient"):
+        assert dato not in fila
+
+
+def test_la_propia_cuenta_si_ve_que_tiene_una_en_curso(logueado, db):
+    enviar(logueado, db)
+    r = enviar(logueado, db)
+    assert r.status_code == 409 and MENSAJE_EN_CURSO in r.text and MENSAJE_GENERICO not in r.text
+
+
+def test_carrera_contra_otra_cuenta_responde_igual_que_sin_carrera(client, db, tarifas, monkeypatch):
+    """El chequeo previo no ve la otra solicitud (llegó al mismo tiempo): el índice frena el INSERT y la
+    respuesta es la misma que sin carrera, con el intento registrado sobre la que ganó."""
+    from app.services import solicitudes as servicio
+    primera = _segunda_cuenta_mismo_dni(client, db)
+    real = servicio.solicitud_activa_misma_persona
+    llamadas = []
+
+    def ciega_la_primera_vez(*args):
+        llamadas.append(1)
+        return None if len(llamadas) == 1 else real(*args)
+
+    monkeypatch.setattr(servicio, "solicitud_activa_misma_persona", ciega_la_primera_vez)
+    r = enviar(client, db)
+    assert r.status_code == 409 and MENSAJE_GENERICO in r.text
+    assert len(db.scalars(select(Solicitud)).all()) == 1
+    assert db.scalars(select(IntentoRechazado)).one().solicitud_existente_id == primera.id
+
+
+def test_carrera_de_la_misma_cuenta(logueado, db, monkeypatch):
+    from app.services import solicitudes as servicio
+    enviar(logueado, db)
+    real = servicio.solicitud_activa_del_usuario
+    llamadas = []
+
+    def ciega_la_primera_vez(*args):
+        llamadas.append(1)
+        return None if len(llamadas) == 1 else real(*args)
+
+    monkeypatch.setattr(servicio, "solicitud_activa_del_usuario", ciega_la_primera_vez)
+    monkeypatch.setattr(servicio, "solicitud_activa_misma_persona", lambda *a: None)
+    r = enviar(logueado, db)
+    assert r.status_code == 409 and MENSAJE_EN_CURSO in r.text
+    assert db.scalars(select(IntentoRechazado)).first() is None
 
 
 # ── F7: user-agent limpio ─────────────────────────────────────────────────

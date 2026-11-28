@@ -25,6 +25,12 @@ class SolicitudRechazada(ValueError):
     """La solicitud no se puede crear. El mensaje se muestra al cliente."""
 
 
+MENSAJE_EN_CURSO = "Ya tenés una solicitud en curso. Podés ver su estado en «Mis solicitudes»."
+# F4: el mismo texto para todo rechazo cuyo motivo no se le puede decir al cliente (hoy: el DNI/CUIL ya tiene
+# una solicitud activa de otra cuenta). No revela nada sobre un DNI. Luna recibe la alerta y llama a la titular.
+MENSAJE_GENERICO = "No pudimos tomar tu solicitud por la web. Si tenés dudas, consultalo directamente con Luna."
+
+
 @dataclass(frozen=True)
 class Evidencia:
     ip: str
@@ -34,6 +40,15 @@ class Evidencia:
 def solicitud_activa_del_usuario(db: Session, usuario: Usuario) -> Solicitud | None:
     return db.scalars(
         select(Solicitud).where(Solicitud.usuario_id == usuario.id, Solicitud.estado.in_(ESTADOS_ACTIVOS))
+    ).first()
+
+
+def solicitud_activa_misma_persona(db: Session, dni_h: str, cuil_h: str) -> Solicitud | None:
+    """Una solicitud activa con el mismo DNI canónico o el mismo CUIL (de cualquier cuenta)."""
+    return db.scalars(
+        select(Solicitud)
+        .where(or_(Solicitud.dni_hmac == dni_h, Solicitud.cuil_hmac == cuil_h), Solicitud.estado.in_(ESTADOS_ACTIVOS))
+        .limit(1)
     ).first()
 
 
@@ -78,20 +93,19 @@ def crear_solicitud(
     evidencia: Evidencia,
 ) -> Solicitud:
     if solicitud_activa_del_usuario(db, usuario) is not None:
-        raise SolicitudRechazada("Ya tenés una solicitud en curso. Podés ver su estado en «Mis solicitudes».")
+        raise SolicitudRechazada(MENSAJE_EN_CURSO)
 
     dni_h = indice_ciego("dni", datos.dni)  # datos.dni ya viene derivado del CUIL (forma canónica)
     cuil_h = indice_ciego("cuil", datos.cuil)
     cbu_h = indice_ciego("cbu", datos.cbu)
     tel_h = indice_ciego("telefono", datos.telefono)
 
-    activa_mismo_dni = db.scalars(
-        select(Solicitud.id)
-        .where(or_(Solicitud.dni_hmac == dni_h, Solicitud.cuil_hmac == cuil_h), Solicitud.estado.in_(ESTADOS_ACTIVOS))
-        .limit(1)
-    ).first()
-    if activa_mismo_dni is not None:
-        raise SolicitudRechazada("Ya hay una solicitud en curso con ese DNI. Si no la hiciste vos, contactá a Luna.")
+    existente = solicitud_activa_misma_persona(db, dni_h, cuil_h)
+    if existente is not None:
+        # F4/F5: respuesta genérica; el intento queda registrado sobre la solicitud existente (alerta en /admin).
+        registrar_intento(db, usuario, "cuil_con_solicitud_activa", evidencia.ip, cuil_hmac=cuil_h, cbu_hmac=cbu_h,
+                          solicitud_existente_id=existente.id)
+        raise SolicitudRechazada(MENSAJE_GENERICO)
 
     # Tope de la cuenta (lo fija Luna en la invitación), no del DNI: el DNI de un buen cliente no lo levanta.
     if usuario.tope_efectivo is None or sim.efectivo > usuario.tope_efectivo:
@@ -136,9 +150,15 @@ def crear_solicitud(
     try:
         db.commit()
     except IntegrityError as exc:
-        # Dos envíos simultáneos: los índices únicos parciales frenan el segundo.
+        # Dos envíos simultáneos: los índices únicos parciales frenan el segundo. Se vuelve a mirar quién ganó
+        # para responder lo mismo que si no hubiera habido carrera.
         db.rollback()
-        raise SolicitudRechazada("Ya tenés una solicitud en curso. Podés ver su estado en «Mis solicitudes».") from exc
+        if solicitud_activa_del_usuario(db, usuario) is not None:
+            raise SolicitudRechazada(MENSAJE_EN_CURSO) from exc
+        existente = solicitud_activa_misma_persona(db, dni_h, cuil_h)
+        registrar_intento(db, usuario, "cuil_con_solicitud_activa", evidencia.ip, cuil_hmac=cuil_h, cbu_hmac=cbu_h,
+                          solicitud_existente_id=existente.id if existente else None)
+        raise SolicitudRechazada(MENSAJE_GENERICO) from exc
     return solicitud
 
 
