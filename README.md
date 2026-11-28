@@ -34,9 +34,21 @@ docker compose up -d            # PostgreSQL en localhost:5433 (requiere Docker 
 Sin Docker, para probar rápido: `DATABASE_URL=sqlite+pysqlite:///portal_dev.db` en `.env`
 (solo desarrollo; producción usa PostgreSQL).
 
+## Migraciones en producción
+Con la app **detenida**: frenar la app → `alembic upgrade head` → levantar la versión nueva.
+Si una migración aborta, el mensaje lista solo ids de solicitud y no queda nada a medias (en PostgreSQL el DDL es
+transaccional). Antes de migrar, hacer un backup.
+
 ## Tests
 ```bash
 .venv/Scripts/python -m pytest -q
+```
+
+Los tests de migraciones corren siempre sobre SQLite. Para correrlos también contra PostgreSQL, usar una base
+**descartable** (el test borra su esquema `public`) y `127.0.0.1` en vez de `localhost`:
+```bash
+docker compose exec -T db psql -U luna -d luna_portal -c "CREATE DATABASE luna_portal_m0004"
+PORTAL_TEST_PG_URL=postgresql+psycopg://luna:luna_dev@127.0.0.1:5433/luna_portal_m0004 .venv/Scripts/python -m pytest -q tests/test_migraciones.py
 ```
 
 ## Fórmula del simulador

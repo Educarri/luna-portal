@@ -4,7 +4,7 @@ Alta y consulta de solicitudes.
 import uuid
 from dataclasses import dataclass
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -72,12 +72,15 @@ def crear_solicitud(
     if solicitud_activa_del_usuario(db, usuario) is not None:
         raise SolicitudRechazada("Ya tenés una solicitud en curso. Podés ver su estado en «Mis solicitudes».")
 
-    dni_h = indice_ciego("dni", datos.dni)
+    dni_h = indice_ciego("dni", datos.dni)  # datos.dni ya viene derivado del CUIL (forma canónica)
+    cuil_h = indice_ciego("cuil", datos.cuil)
     cbu_h = indice_ciego("cbu", datos.cbu)
     tel_h = indice_ciego("telefono", datos.telefono)
 
     activa_mismo_dni = db.scalars(
-        select(Solicitud.id).where(Solicitud.dni_hmac == dni_h, Solicitud.estado.in_(ESTADOS_ACTIVOS)).limit(1)
+        select(Solicitud.id)
+        .where(or_(Solicitud.dni_hmac == dni_h, Solicitud.cuil_hmac == cuil_h), Solicitud.estado.in_(ESTADOS_ACTIVOS))
+        .limit(1)
     ).first()
     if activa_mismo_dni is not None:
         raise SolicitudRechazada("Ya hay una solicitud en curso con ese DNI. Si no la hiciste vos, contactá a Luna.")
@@ -109,6 +112,7 @@ def crear_solicitud(
         localidad=datos.localidad,
         cbu=datos.cbu,
         dni_hmac=dni_h,
+        cuil_hmac=cuil_h,
         cbu_hmac=cbu_h,
         telefono_hmac=tel_h,
         tarjeta_marca=datos.tarjeta_marca,

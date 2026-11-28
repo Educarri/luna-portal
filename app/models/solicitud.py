@@ -4,7 +4,8 @@ Solicitud de adelanto (modalidad tarjeta vía Mercado Pago).
 - Datos personales en columnas `TextoCifrado` (un SELECT directo no los muestra).
 - `*_hmac`: índices ciegos para detectar duplicados sin guardar el dato en claro.
 - Simulación "congelada" al enviar: efectivo, total y tarifa usada.
-- Una sola solicitud activa por DNI y por usuario: índices únicos parciales (a prueba de envíos simultáneos).
+- Una sola solicitud activa por DNI, por CUIL y por usuario: índices únicos parciales (a prueba de envíos simultáneos).
+  El de DNI se mantiene porque un mismo DNI puede tener CUIL con prefijos distintos (20/23/24/27).
 """
 import uuid
 from datetime import date, datetime
@@ -35,6 +36,8 @@ class Solicitud(Base):
     __table_args__ = (
         Index("uq_solicitud_activa_dni", "dni_hmac", unique=True,
               postgresql_where=_FILTRO_ACTIVAS, sqlite_where=_FILTRO_ACTIVAS),
+        Index("uq_solicitud_activa_cuil", "cuil_hmac", unique=True,
+              postgresql_where=_FILTRO_ACTIVAS, sqlite_where=_FILTRO_ACTIVAS),
         Index("uq_solicitud_activa_usuario", "usuario_id", unique=True,
               postgresql_where=_FILTRO_ACTIVAS, sqlite_where=_FILTRO_ACTIVAS),
     )
@@ -64,7 +67,8 @@ class Solicitud(Base):
     localidad: Mapped[str] = mapped_column(TextoCifrado, nullable=False)
     cbu: Mapped[str] = mapped_column(TextoCifrado, nullable=False)
 
-    dni_hmac: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    dni_hmac: Mapped[str] = mapped_column(String(64), nullable=False, index=True)  # del DNI derivado del CUIL
+    cuil_hmac: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
     cbu_hmac: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
     telefono_hmac: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
 

@@ -6,7 +6,7 @@ import pytest
 from sqlalchemy import select, text
 
 from app.core.config import COOKIE_SESION
-from app.models import Sesion, Solicitud
+from app.models import Sesion, Solicitud, Usuario
 from tests.test_auth import loguear
 from tests.test_validaciones import FORM_OK
 
@@ -105,6 +105,8 @@ def test_datos_personales_cifrados_en_la_base(logueado, db):
         assert claro not in crudo, columna
         assert descifrar(crudo) == claro, columna
     assert len(fila.dni_hmac) == 64 and "30123456" not in fila.dni_hmac
+    cuil_hmac = db.execute(text("SELECT cuil_hmac FROM solicitud")).scalar_one()
+    assert len(cuil_hmac) == 64 and "27301234568" not in cuil_hmac
 
 
 def test_errores_de_validacion_se_muestran(logueado, db):
@@ -206,7 +208,7 @@ def test_alerta_mismo_dni_desde_otra_cuenta(client, db, tarifas):
     assert [a["tipo"] for a in nueva.alertas] == ["dni_otra_cuenta"]
 
 
-# ── F1: DNI canónico ─────────────────────────────────────────────────
+# ── F1: DNI canónico / F2: una activa por CUIL ────────────────────────────
 def test_dni_con_cero_adelante_no_saltea_la_unicidad(client, db, tarifas):
     """"01234567" y "1234567" son el mismo DNI: comparten dni_hmac y chocan."""
     loguear(client)
@@ -237,6 +239,27 @@ def test_mismo_dni_con_otro_prefijo_de_cuil_tambien_choca(client, db, tarifas):
     enviar(client, db, dni="12345678", cuil="20123456786")
     loguear(client, sub="otra", email="otra@example.com")
     assert enviar(client, db, dni="12345678", cuil=otro).status_code == 409
+
+
+def test_indice_unico_por_cuil(client, db, tarifas):
+    """Aunque se salteen la verificación previa y los otros índices, la base no deja dos activas del mismo CUIL."""
+    from sqlalchemy.exc import IntegrityError
+    loguear(client)
+    enviar(client, db)
+    loguear(client, sub="otra", email="otra@example.com")
+    otro_usuario = db.scalars(select(Usuario).where(Usuario.google_sub == "otra")).one()
+    original = db.scalars(select(Solicitud)).one()
+    copia = {c.key: getattr(original, c.key) for c in Solicitud.__table__.columns if c.name != "id"}
+    copia.update(dni_hmac="x" * 64, usuario_id=otro_usuario.id)
+    db.add(Solicitud(**copia))
+    with pytest.raises(IntegrityError):
+        db.commit()
+    db.rollback()
+    # Si la primera ya no está activa, el mismo CUIL puede volver a pedir.
+    original.estado = "rechazada"
+    db.commit()
+    db.add(Solicitud(**copia))
+    db.commit()
 
 
 # ── Mis solicitudes ───────────────────────────────────────────────────────
