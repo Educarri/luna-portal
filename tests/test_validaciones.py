@@ -8,6 +8,8 @@ from app.services.validaciones import (
     cuil_valido,
     dni_desde_cuil,
     edad,
+    limpiar_texto_libre,
+    limpiar_user_agent,
     normalizar_dni,
     normalizar_telefono,
     validar_formulario,
@@ -94,9 +96,13 @@ def test_formulario_ok():
 
 @pytest.mark.parametrize("campo,valor", [
     ("nombre", ""), ("nombre", "<script>"), ("apellido", "x" * 81),
+    ("nombre", "-Ana"), ("nombre", "'"), ("nombre", " - "), ("apellido", "'Pérez"),
     ("dni", "123456789"), ("dni", "abc"), ("dni", "0"), ("cuil", "20123456786"),  # CUIL válido pero de otro DNI
     ("cuil", "27301234569"), ("fecha_nacimiento", "2010-01-01"), ("fecha_nacimiento", "1900-01-01"),
     ("fecha_nacimiento", "no-es-fecha"), ("telefono", "123"), ("localidad", "x"),
+    ("localidad", "<script>alert(1)</script>"), ("localidad", "=HYPERLINK(\"http://x\")"),
+    ("localidad", "+cmd"), ("localidad", "-1+1"), ("localidad", "@SUM(A1)"), ("localidad", "La Plata; DROP"),
+    ("localidad", "x" * 121),
     ("cbu", "123"), ("tarjeta_marca", "diners"), ("tarjeta_ultimos4", "12345"), ("tarjeta_ultimos4", "abcd"),
     ("declaracion_titular", ""), ("acepta_terminos", ""),
 ])
@@ -122,6 +128,44 @@ def test_dni_guardado_sale_del_cuil():
 def test_cuil_de_dni_cero_no_es_valido():
     datos, errores = validar_formulario({**FORM_OK, "dni": "1", "cuil": "20000000001"}, HOY)
     assert datos is None and "cuil" in errores
+
+
+# ── F7: texto libre y localidad ───────────────────────────────────────────
+RLO, LRI, PDI, ZWSP, LRM, BOM = chr(0x202E), chr(0x2066), chr(0x2069), chr(0x200B), chr(0x200E), chr(0xFEFF)
+
+
+@pytest.mark.parametrize("sucio,limpio", [
+    ("La Plata" + RLO, "La Plata"),
+    (LRI + "Rosario" + PDI, "Rosario"),
+    ("Ro" + ZWSP + "sario" + LRM + BOM, "Rosario"),
+    ("Mar\x00 del\x07 Plata", "Mar del Plata"),
+    ("Mar\tdel\nPlata\r\n", "Mar del Plata"),
+    ("  San   Isidro  ", "San Isidro"),
+    ("Mar" + chr(0xE000) + "cos Paz", "Marcos Paz"),        # uso privado
+    ("C" + "o" + chr(0x0301) + "rdoba", "Córdoba"),        # NFD → NFC
+    ("O" + chr(0x2019) + "Higgins", "O'Higgins"),           # apóstrofo del teclado del celular
+])
+def test_limpiar_texto_libre(sucio, limpio):
+    assert limpiar_texto_libre(sucio) == limpio
+
+
+@pytest.mark.parametrize("localidad", [
+    "La Plata, Buenos Aires", "Villa Gral. Belgrano (Córdoba)", "25 de Mayo, Bs. As.",
+    "O'Higgins", "Ñorquincó", "Güemes - Salta", "Río Cuarto/Córdoba",
+])
+def test_localidad_valida(localidad):
+    datos, errores = validar_formulario({**FORM_OK, "localidad": localidad}, HOY)
+    assert errores == {} and datos.localidad == localidad
+
+
+def test_localidad_con_bidi_se_guarda_limpia():
+    datos, _ = validar_formulario({**FORM_OK, "localidad": "La Plata" + RLO + ", Buenos Aires" + ZWSP}, HOY)
+    assert datos.localidad == "La Plata, Buenos Aires"
+
+
+def test_nombre_con_bidi_se_guarda_limpio():
+    datos, _ = validar_formulario({**FORM_OK, "nombre": "Ana" + RLO + " María" + LRM}, HOY)
+    assert datos.nombre == "Ana María"
 
 
 # ── R1: solo dígitos ASCII (un dígito Unicode daría otro índice ciego para el mismo número) ──
@@ -154,6 +198,24 @@ def test_fecha_con_digitos_no_ascii_se_rechaza(fecha):
     assert datos is None and "fecha_nacimiento" in errores
 
 
+@pytest.mark.parametrize("nombre,apellido", [
+    ("João", "Gonçalves"), ("François", "Lefèvre"), ("Zoë", "Müller"), ("Ana", "D'Angelo"),
+])
+def test_nombres_latinos_con_diacriticos(nombre, apellido):
+    datos, errores = validar_formulario({**FORM_OK, "nombre": nombre, "apellido": apellido}, HOY)
+    assert errores == {} and (datos.nombre, datos.apellido) == (nombre, apellido)
+
+
+@pytest.mark.parametrize("nombre", [
+    chr(0x0410) + "na",            # A cirílica
+    chr(0xFF21) + "na",            # A de ancho completo
+    "Ana" + chr(0x0301) * 2,       # combinantes que no componen
+])
+def test_nombres_con_homoglifos_se_rechazan(nombre):
+    datos, errores = validar_formulario({**FORM_OK, "nombre": nombre}, HOY)
+    assert datos is None and "nombre" in errores
+
+
 def test_solo_digitos_rechaza_digitos_no_ascii():
     from app.services.validaciones import solo_digitos
     assert solo_digitos("27-30123456-8") == "27301234568"
@@ -167,3 +229,29 @@ def test_simulador_rechaza_montos_con_digitos_no_ascii():
     from app.services.simulador import SimulacionInvalida, parsear_monto
     with pytest.raises(SimulacionInvalida):
         parsear_monto(ancho_completo("100000"))
+
+
+# ── R6: el orden filtro → NFC deja la salida siempre en NFC ───────────────
+def test_invisible_entre_letra_y_tilde_igual_compone():
+    import unicodedata
+    resultado = limpiar_texto_libre("Co" + chr(0x200B) + chr(0x0301) + "rdoba")
+    assert resultado == "Córdoba" and unicodedata.is_normalized("NFC", resultado)
+
+
+# ── R8: guiones tipográficos ──────────────────────────────────────────────
+@pytest.mark.parametrize("guion", [chr(0x2010), chr(0x2011), chr(0x2012), chr(0x2013)])
+def test_guion_tipografico_en_apellido(guion):
+    datos, errores = validar_formulario({**FORM_OK, "apellido": "Pérez" + guion + "Gómez"}, HOY)
+    assert errores == {} and datos.apellido == "Pérez-Gómez"
+
+
+# ── R5: user-agent solo ASCII imprimible ──────────────────────────────────
+def test_user_agent_solo_ascii_imprimible():
+    zalgo = "a" + chr(0x0338) * 50
+    rellenos = chr(0x3164) + chr(0x115F) + chr(0xFFA0) + chr(0x2800) + chr(0x034F) + chr(0xFE0F)
+    ua = "Mozilla/5.0 " + rellenos + zalgo + " (X11)" + chr(0x202E) + chr(10) + "Fin"
+    assert limpiar_user_agent(ua) == "Mozilla/5.0 a (X11) Fin"
+
+
+def test_user_agent_se_trunca():
+    assert len(limpiar_user_agent("x" * 1000)) == 300

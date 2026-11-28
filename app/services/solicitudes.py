@@ -15,7 +15,7 @@ from app.models.tarifa import TarjetaTarifa
 from app.models.usuario import Usuario
 from app.services.sesiones import ahora
 from app.services.simulador import Simulacion, formatear_pesos
-from app.services.validaciones import DatosSolicitud
+from app.services.validaciones import DatosSolicitud, limpiar_user_agent
 
 
 class SolicitudRechazada(ValueError):
@@ -121,7 +121,7 @@ def crear_solicitud(
         terminos_version=TERMINOS_VERSION,
         terminos_aceptados_en=momento,
         ip_origen=evidencia.ip,
-        user_agent=evidencia.user_agent[:300],
+        user_agent=limpiar_user_agent(evidencia.user_agent),
         alertas=calcular_alertas(db, usuario, dni_h, cbu_h, tel_h),
     )
     db.add(solicitud)

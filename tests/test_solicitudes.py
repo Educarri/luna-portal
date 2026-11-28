@@ -262,6 +262,23 @@ def test_indice_unico_por_cuil(client, db, tarifas):
     db.commit()
 
 
+# ── F7: user-agent limpio ─────────────────────────────────────────────────
+def test_user_agent_se_guarda_sin_caracteres_de_control_ni_bidi(logueado, db):
+    from app.services.simulador import simular
+    from app.services.solicitudes import Evidencia, crear_solicitud
+    from app.services.validaciones import validar_formulario
+    from app.models import TarjetaTarifa
+    usuario = db.scalars(select(Usuario)).one()
+    tarifa = db.scalars(select(TarjetaTarifa).where(TarjetaTarifa.cuotas == 6)).one()
+    datos, _ = validar_formulario(FORM_OK, date(2026, 11, 28))
+    sim = simular(Decimal("100000"), 6, tarifa.comision_mp, tarifa.margen)
+    ua = "Mozilla/5.0" + chr(0) + chr(0x202E) + " (X11)" + chr(10) + "Admin: ok" + chr(0x2066) + "x" * 400
+    s = crear_solicitud(db, usuario, datos, sim, tarifa, Evidencia(ip="1.2.3.4", user_agent=ua))
+    assert s.user_agent.startswith("Mozilla/5.0 (X11) Admin: ok")
+    assert all(ord(c) >= 32 and c not in (chr(0x202E), chr(0x2066)) for c in s.user_agent)
+    assert len(s.user_agent) == 300
+
+
 # ── Mis solicitudes ───────────────────────────────────────────────────────
 def test_mis_solicitudes_lista_y_detalle(logueado, db):
     enviar(logueado, db)

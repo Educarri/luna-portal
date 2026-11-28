@@ -2,6 +2,7 @@
 Validación de los datos de la solicitud. Los mensajes se muestran al cliente.
 """
 import re
+import unicodedata
 from dataclasses import dataclass
 from datetime import date
 
@@ -16,7 +17,21 @@ MARCAS_TARJETA = {
     "otra": "Otra",
 }
 
-_RE_NOMBRE = re.compile(r"[A-Za-zÁÉÍÓÚÜÑáéíóúüñ' -]{1,80}")
+# Solo letras latinas concretas (nunca una clase genérica de letras): cubre apellidos de origen portugués,
+# francés o italiano sin abrir homóglifos (cirílico, griego, ancho completo).
+_LETRAS = "A-Za-zÁÉÍÓÚÜÑáéíóúüñÀÈÌÒÙàèìòùÂÊÎÔÛâêîôûÄËÏÖäëïöÃÕãõÇç"
+# Nombre y apellido empiezan con letra (evita "-Ana" o "'" interpretados como fórmula en Excel).
+_RE_NOMBRE = re.compile(rf"[{_LETRAS}][{_LETRAS}' -]{{0,79}}")
+# Localidad: lista blanca. Empieza con letra o dígito (evita inyección en CSV/Excel con = + - @).
+_RE_LOCALIDAD = re.compile(rf"[{_LETRAS}0-9][{_LETRAS}0-9 ,.'()/°º-]{{1,119}}")
+
+# Apóstrofos y guiones tipográficos (los inserta el teclado del celular) → ASCII.
+_TIPOGRAFICOS = str.maketrans({
+    chr(0x2019): "'", chr(0x2018): "'", chr(0x02BC): "'", chr(0x00B4): "'",   # ’ ‘ ʼ ´
+    chr(0x2010): "-", chr(0x2011): "-", chr(0x2012): "-", chr(0x2013): "-",   # guiones y guion corto
+})
+_CATEGORIAS_INVISIBLES = {"Cc", "Cf", "Co", "Cs", "Cn"}
+_RE_NO_ASCII_IMPRIMIBLE = re.compile(r"[^ -~]")
 
 
 def solo_digitos(texto: str) -> str:
@@ -29,6 +44,30 @@ def solo_digitos(texto: str) -> str:
     if any(ch.isnumeric() and ch not in "0123456789" for ch in texto):
         return ""
     return re.sub(r"[^0-9]", "", texto)
+
+
+# ── Texto libre ───────────────────────────────────────────────────────────
+def limpiar_texto_libre(texto: str) -> str:
+    """
+    1. Quita caracteres de control (Cc) y de formato (Cf: bidi U+202A–202E y U+2066–2069, LRM/RLM, ancho cero,
+       BOM), privados y no asignados; los espacios de cualquier tipo (tab, salto de línea, NBSP) pasan a " ".
+    2. Normaliza a NFC (después de filtrar, para que un invisible no impida componer "o" + tilde).
+    3. Apóstrofos y guiones tipográficos → ASCII, y colapsa los espacios.
+    No reemplaza a la lista blanca de cada campo, que se aplica después.
+    """
+    filtrado = "".join(
+        " " if ch.isspace() else ch
+        for ch in (texto or "")
+        if ch.isspace() or unicodedata.category(ch) not in _CATEGORIAS_INVISIBLES
+    )
+    texto = unicodedata.normalize("NFC", filtrado).translate(_TIPOGRAFICOS)
+    return " ".join(texto.split())
+
+
+def limpiar_user_agent(texto: str, largo: int = 300) -> str:
+    """Un user-agent legítimo es ASCII imprimible: se descarta todo lo demás (rellenos invisibles, combinantes)."""
+    texto = _RE_NO_ASCII_IMPRIMIBLE.sub("", limpiar_texto_libre(texto))
+    return " ".join(texto.split())[:largo]
 
 
 # ── DNI / CUIL ────────────────────────────────────────────────────────────
@@ -127,7 +166,7 @@ def validar_formulario(form: dict[str, str], hoy: date) -> tuple[DatosSolicitud 
     errores: dict[str, str] = {}
 
     def texto(campo: str) -> str:
-        return " ".join((form.get(campo) or "").split())
+        return limpiar_texto_libre(form.get(campo) or "")
 
     nombre, apellido = texto("nombre"), texto("apellido")
     if not _RE_NOMBRE.fullmatch(nombre):
@@ -166,8 +205,8 @@ def validar_formulario(form: dict[str, str], hoy: date) -> tuple[DatosSolicitud 
         errores["telefono"] = "Ingresá un celular con código de área, por ejemplo 11 2345-6789."
 
     localidad = texto("localidad")
-    if not 2 <= len(localidad) <= 120:
-        errores["localidad"] = "Ingresá tu localidad y provincia."
+    if not _RE_LOCALIDAD.fullmatch(localidad):
+        errores["localidad"] = "Ingresá tu localidad y provincia, solo con letras, números y signos comunes."
 
     cbu = solo_digitos(form.get("cbu", ""))
     if not cbu_valido(cbu):
