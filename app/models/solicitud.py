@@ -48,6 +48,9 @@ class Solicitud(Base):
     estado: Mapped[str] = mapped_column(String(20), nullable=False, default="enviada")
     creada_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     actualizada_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    revision_iniciada_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    aprobada_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    cerrada_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # rechazada o finalizada
 
     # ── Simulación al momento de enviar ────────────────────────────────────
     modalidad: Mapped[str] = mapped_column(String(20), nullable=False, default="tarjeta_mp")
@@ -57,6 +60,7 @@ class Solicitud(Base):
     comision_mp: Mapped[Decimal] = mapped_column(Numeric(6, 4), nullable=False)
     margen: Mapped[Decimal] = mapped_column(Numeric(6, 4), nullable=False)
     tarifa_vigente_desde: Mapped[date] = mapped_column(Date, nullable=False)
+    tope_al_enviar: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))  # tope de la cuenta en ese momento
 
     # ── Datos personales (cifrados) ────────────────────────────────────────
     nombre: Mapped[str] = mapped_column(TextoCifrado, nullable=False)
@@ -86,7 +90,7 @@ class Solicitud(Base):
 
     # ── Antifraude / revisión ──────────────────────────────────────────────
     alertas: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
-    nota_revision: Mapped[str | None] = mapped_column(Text)
+    nota_revision: Mapped[str | None] = mapped_column(TextoCifrado)  # nota de Luna al rechazar (cifrada)
 
     usuario: Mapped[Usuario] = relationship()
 

@@ -224,3 +224,8 @@ p.error.alerta { border-left-color: var(--error); }
 .estado-invitacion-vencida { background: var(--borde); color: var(--texto); }
 .formulario-en-linea { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin: 0.75rem 0; }
 .formulario-en-linea input { width: 9rem; max-width: 100%; }
+.filtros { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; margin: 0 0 1rem; }
+.filtros a[aria-current="page"] { font-weight: 700; text-decoration: underline; }
+.datos { display: grid; grid-template-columns: minmax(7rem, max-content) 1fr; gap: 0.35rem 1rem; margin: 0 0 1rem; }
+.datos dt { color: var(--texto-suave); }
+.datos dd { margin: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }

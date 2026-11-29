@@ -144,6 +144,7 @@ def crear_solicitud(
         telefono_hmac=tel_h,
         tarjeta_marca=datos.tarjeta_marca,
         tarjeta_ultimos4=datos.tarjeta_ultimos4,
+        tope_al_enviar=usuario.tope_efectivo,
         declaracion_titular=True,
         terminos_version=TERMINOS_VERSION,
         terminos_aceptados_en=momento,

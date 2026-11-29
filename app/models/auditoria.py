@@ -17,7 +17,8 @@ class Auditoria(Base):
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
     creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
-    actor_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("usuario.id", ondelete="RESTRICT"), nullable=False, index=True)
+    # Nulo solo en eventos sin cuenta conocida (por ejemplo, un login rechazado al panel).
+    actor_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("usuario.id", ondelete="RESTRICT"), index=True)
     accion: Mapped[str] = mapped_column(String(50), nullable=False)
     objeto_tipo: Mapped[str | None] = mapped_column(String(30))
     objeto_id: Mapped[str | None] = mapped_column(String(40))

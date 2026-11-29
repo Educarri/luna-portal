@@ -1,0 +1,136 @@
+"""/admin/solicitudes: lista, detalle con lectura auditada, integridad (S6), rechazo y ficha."""
+from decimal import Decimal
+
+import pytest
+from sqlalchemy import select, text
+
+from app.core.cifrado import cifrar
+from app.models import Auditoria, Solicitud
+from tests.test_admin import csrf_actual, loguear_admin
+from tests.test_auth import loguear
+from tests.test_solicitudes import enviar
+
+ORIGEN = {"origin": "http://testserver"}
+
+
+@pytest.fixture
+def solicitud(client, db, tarifas):
+    """Una solicitud enviada por un cliente; después la sesión queda como admin."""
+    loguear(client, sub="sub-cliente")
+    enviar(client, db)
+    client.cookies.clear()
+    loguear_admin(client)
+    return db.scalars(select(Solicitud)).one()
+
+
+def acciones(db):
+    return [a.accion for a in db.scalars(select(Auditoria).order_by(Auditoria.creado_en))]
+
+
+def test_lista_y_detalle_exigen_admin(client, db, solicitud):
+    client.cookies.clear()
+    assert client.get("/admin/solicitudes", follow_redirects=False).headers["location"] == "/admin/login"
+    loguear(client, sub="sub-cliente")
+    assert client.get(f"/admin/solicitudes/{solicitud.id}", follow_redirects=False).headers["location"] == "/admin/login"
+    r = client.post(f"/admin/solicitudes/{solicitud.id}/rechazar", headers=ORIGEN,
+                    data={"nota": "x", "csrf_token": csrf_actual(db, client)})
+    assert r.status_code == 403
+
+
+def test_lista_por_estado(client, db, solicitud):
+    activas = client.get("/admin/solicitudes").text
+    assert "$100.000" in activas and str(solicitud.id) in activas
+    assert str(solicitud.id) not in client.get("/admin/solicitudes?estado=rechazada").text
+    assert client.get("/admin/solicitudes?estado=<script>").status_code == 200  # filtro inválido → activas
+
+
+def test_detalle_muestra_todo_y_queda_auditado(client, db, solicitud):
+    r = client.get(f"/admin/solicitudes/{solicitud.id}")
+    assert r.status_code == 200
+    for dato in ("30123456", "27301234568", "2850590940090418135201", "+5491123456789", "La Plata"):
+        assert dato in r.text
+    assert "Invitación para" in r.text and "Ana María Pérez" in r.text
+    db.refresh(solicitud)
+    assert solicitud.estado == "en_revision" and solicitud.revision_iniciada_en is not None
+    client.get(f"/admin/solicitudes/{solicitud.id}")
+    assert acciones(db).count("solicitud_vista") == 2 and acciones(db).count("solicitud_en_revision") == 1
+    vista = db.scalars(select(Auditoria).where(Auditoria.accion == "solicitud_vista")).first()
+    assert vista.objeto_id == str(solicitud.id) and vista.detalle == {"vista": "detalle"}
+
+
+@pytest.mark.parametrize("columna,valor", [
+    ("cbu", "0000003100000000000001"),      # alguien con escritura en la base redirige el desembolso
+    ("telefono", "+5491199999999"),
+    ("dni", "99999999"),
+])
+def test_datos_alterados_en_la_base_fallan_cerrado(client, db, solicitud, columna, valor):
+    db.execute(text(f"UPDATE solicitud SET {columna} = :v"), {"v": cifrar(valor)})
+    db.commit()
+    db.expire_all()
+    r = client.get(f"/admin/solicitudes/{solicitud.id}", headers={"accept": "text/html"})
+    assert r.status_code == 409 and "No transfieras dinero" in r.text and valor not in r.text
+    registro = db.scalars(select(Auditoria).where(Auditoria.accion == "integridad_fallida")).one()
+    assert columna in registro.detalle["campos"]
+    assert valor not in str(registro.detalle)
+
+
+def test_rechazar_con_motivo(client, db, solicitud):
+    r = client.post(f"/admin/solicitudes/{solicitud.id}/rechazar", headers=ORIGEN,
+                    data={"nota": "No contestó la llamada", "csrf_token": csrf_actual(db, client)})
+    assert r.status_code == 200 and "Solicitud rechazada" in r.text and "No contestó la llamada" in r.text
+    db.refresh(solicitud)
+    assert solicitud.estado == "rechazada" and solicitud.cerrada_en is not None
+    crudo = db.execute(text("SELECT nota_revision FROM solicitud")).scalar_one()
+    assert crudo.startswith("gAAAAA")  # la nota va cifrada
+    registro = db.scalars(select(Auditoria).where(Auditoria.accion == "solicitud_rechazada")).one()
+    assert registro.detalle == {"estado_anterior": "enviada"}
+
+
+@pytest.mark.parametrize("nota", ["", "  ", "=1+1"])
+def test_rechazar_exige_motivo_valido(client, db, solicitud, nota):
+    r = client.post(f"/admin/solicitudes/{solicitud.id}/rechazar", headers=ORIGEN,
+                    data={"nota": nota, "csrf_token": csrf_actual(db, client)})
+    assert r.status_code == 422
+    db.refresh(solicitud)
+    assert solicitud.estado == "enviada"
+
+
+def test_no_se_rechaza_dos_veces(client, db, solicitud):
+    datos = {"nota": "Motivo", "csrf_token": csrf_actual(db, client)}
+    client.post(f"/admin/solicitudes/{solicitud.id}/rechazar", headers=ORIGEN, data=datos)
+    assert client.post(f"/admin/solicitudes/{solicitud.id}/rechazar", headers=ORIGEN, data=datos).status_code == 422
+
+
+def test_el_cliente_no_ve_el_motivo_del_rechazo(client, db, solicitud):
+    client.post(f"/admin/solicitudes/{solicitud.id}/rechazar", headers=ORIGEN,
+                data={"nota": "Sospecha de cuenta mula", "csrf_token": csrf_actual(db, client)})
+    client.cookies.clear()
+    loguear(client, sub="sub-cliente")
+    pagina = client.get(f"/mis-solicitudes/{solicitud.id}").text
+    assert "No aprobada" in pagina and "Sospecha" not in pagina
+
+
+def test_ficha_solo_para_aprobadas(client, db, solicitud):
+    assert client.get(f"/admin/solicitudes/{solicitud.id}/ficha", headers={"accept": "text/html"}).status_code == 409
+    db.execute(text("UPDATE solicitud SET estado='aprobada'"))
+    db.commit()
+    db.expire_all()
+    r = client.get(f"/admin/solicitudes/{solicitud.id}/ficha")
+    assert r.status_code == 200 and "2850590940090418135201" in r.text and "Marta, clienta" in r.text
+    assert db.scalars(select(Auditoria).where(Auditoria.detalle["vista"].as_string() == "ficha")).first() is not None
+
+
+def test_la_solicitud_guarda_el_tope_al_enviar(solicitud):
+    assert solicitud.tope_al_enviar == Decimal("300000")
+
+
+def test_404(client, db, solicitud):
+    for sid in ("no-es-uuid", "00000000-0000-0000-0000-000000000000"):
+        assert client.get(f"/admin/solicitudes/{sid}", headers={"accept": "text/html"}).status_code == 404
+
+
+def test_login_rechazado_al_panel_queda_auditado_sin_datos(client, db):
+    loguear_admin(client, sub="sub-intruso")
+    registro = db.scalars(select(Auditoria)).one()
+    assert registro.accion == "admin_login_rechazado" and registro.actor_id is None
+    assert registro.detalle == {"motivo": "fuera_de_allowlist"}

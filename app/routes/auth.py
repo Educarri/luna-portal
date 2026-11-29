@@ -111,11 +111,15 @@ async def callback(request: Request, db: Session = Depends(get_db)):
         # Se verifica antes de crear o tocar nada: una cuenta fuera de la allowlist no deja rastro.
         if datos["sub"] not in ADMIN_SUBS:
             log.warning("admin: login con una cuenta fuera de la allowlist")
+            auditar(db, None, "admin_login_rechazado", motivo="fuera_de_allowlist")
+            db.commit()
             request.session.clear()
             return _error(request, "Esta cuenta no tiene acceso al panel.", status=403)
         auth_time = auth_time_reciente(datos.get("auth_time"))
         if auth_time is None:
             log.warning("admin: auth_time ausente o viejo")
+            auditar(db, None, "admin_login_rechazado", motivo="auth_time")
+            db.commit()
             request.session.clear()
             return _error(request, "Por seguridad, volvé a ingresar tu contraseña de Google.", status=403)
 

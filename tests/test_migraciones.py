@@ -207,3 +207,11 @@ def test_downgrade_completo_y_vuelta(conexion):
     from alembic.script import ScriptDirectory
     head = ScriptDirectory(str(RAIZ / "alembic")).get_current_head()
     assert revision_actual(conexion) == head
+
+
+def test_indices_parciales_siguen_parciales_en_head(conexion):
+    """Las migraciones que recrean `solicitud` (batch de SQLite) no pueden convertirlos en únicos totales."""
+    migrar(conexion, "upgrade", "head")
+    indices = sql_indices(conexion)
+    for nombre in ("uq_solicitud_activa_dni", "uq_solicitud_activa_cuil", "uq_solicitud_activa_usuario"):
+        assert "WHERE" in indices[nombre].upper(), nombre

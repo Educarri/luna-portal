@@ -1,0 +1,117 @@
+"""
+/admin/solicitudes: lista, detalle (lectura auditada, verificación de integridad S6), rechazo y ficha
+para pasar al backoffice a mano. Mismo acceso que el resto del panel (sesión de admin y allowlist).
+"""
+import uuid
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import HTMLResponse
+from sqlalchemy.orm import Session
+
+from app.core.deps import sesion_opcional, verificar_csrf_admin
+from app.core.templates import contexto_sesion, templates
+from app.db.session import get_db
+from app.models.solicitud import ESTADOS, Solicitud
+from app.routes.admin import admin_o_login
+from app.services.auditoria import auditar
+from app.services.invitaciones import invitacion_de
+from app.services.revision import AccionInvalida, campos_sin_integridad, cantidades_por_estado, listar, rechazar, \
+    registrar_lectura
+from app.services.sesiones import SesionActiva
+from app.services.validaciones import MARCAS_TARJETA
+
+router = APIRouter(prefix="/admin/solicitudes")
+
+
+def _solicitud_o_404(db: Session, solicitud_id: str) -> Solicitud:
+    try:
+        sid = uuid.UUID(solicitud_id[:40])
+    except ValueError:
+        raise HTTPException(status_code=404, detail="No encontramos esa solicitud.") from None
+    s = db.get(Solicitud, sid)
+    if s is None:
+        raise HTTPException(status_code=404, detail="No encontramos esa solicitud.")
+    return s
+
+
+def _integridad_o_409(request: Request, db: Session, activa: SesionActiva, s: Solicitud):
+    """S6: si los datos no coinciden con sus índices ciegos, no se muestran y se falla cerrado."""
+    malos = campos_sin_integridad(s)
+    if not malos:
+        return None
+    auditar(db, activa.usuario, "integridad_fallida", "solicitud", s.id, campos=malos)
+    db.commit()
+    return templates.TemplateResponse(
+        request, "admin/integridad_fallida.html", {**contexto_sesion(activa), "s": s}, status_code=409)
+
+
+def render_detalle(request: Request, db: Session, activa: SesionActiva, s: Solicitud, mensaje: str | None = None,
+                   error: str | None = None, status: int = 200):
+    return templates.TemplateResponse(
+        request,
+        "admin/solicitud.html",
+        {
+            **contexto_sesion(activa),
+            "s": s,
+            "invitacion": invitacion_de(db, s.usuario),
+            "marcas": MARCAS_TARJETA,
+            "mensaje": mensaje,
+            "error": error,
+        },
+        status_code=status,
+    )
+
+
+@router.get("", response_class=HTMLResponse)
+def lista(request: Request, estado: str = "activas", activa: SesionActiva | None = Depends(sesion_opcional),
+          db: Session = Depends(get_db)):
+    if (ir := admin_o_login(activa)) is not None:
+        return ir
+    estado = estado if estado in ESTADOS or estado in ("activas", "todas") else "activas"
+    return templates.TemplateResponse(request, "admin/solicitudes.html", {
+        **contexto_sesion(activa),
+        "solicitudes": listar(db, None if estado == "todas" else estado),
+        "estado": estado,
+        "estados": ESTADOS,
+        "cantidades": cantidades_por_estado(db),
+    })
+
+
+@router.get("/{solicitud_id}", response_class=HTMLResponse)
+def detalle(request: Request, solicitud_id: str, activa: SesionActiva | None = Depends(sesion_opcional),
+            db: Session = Depends(get_db)):
+    if (ir := admin_o_login(activa)) is not None:
+        return ir
+    s = _solicitud_o_404(db, solicitud_id)
+    if (falla := _integridad_o_409(request, db, activa, s)) is not None:
+        return falla
+    registrar_lectura(db, activa.usuario, s)
+    return render_detalle(request, db, activa, s)
+
+
+@router.get("/{solicitud_id}/ficha", response_class=HTMLResponse)
+def ficha(request: Request, solicitud_id: str, activa: SesionActiva | None = Depends(sesion_opcional),
+          db: Session = Depends(get_db)):
+    """Datos para cargar a mano en el backoffice (la API de integración está fuera del piloto)."""
+    if (ir := admin_o_login(activa)) is not None:
+        return ir
+    s = _solicitud_o_404(db, solicitud_id)
+    if s.estado not in ("aprobada", "finalizada"):
+        raise HTTPException(status_code=409, detail="La ficha está disponible cuando la solicitud está aprobada.")
+    if (falla := _integridad_o_409(request, db, activa, s)) is not None:
+        return falla
+    registrar_lectura(db, activa.usuario, s, vista="ficha")
+    return templates.TemplateResponse(request, "admin/ficha.html", {
+        **contexto_sesion(activa), "s": s, "marcas": MARCAS_TARJETA, "invitacion": invitacion_de(db, s.usuario)})
+
+
+@router.post("/{solicitud_id}/rechazar", response_class=HTMLResponse)
+async def rechazar_solicitud(request: Request, solicitud_id: str, activa: SesionActiva = Depends(verificar_csrf_admin),
+                             db: Session = Depends(get_db)):
+    s = _solicitud_o_404(db, solicitud_id)
+    form = await request.form()
+    try:
+        rechazar(db, activa.usuario, s, str(form.get("nota", ""))[:1200])
+    except AccionInvalida as exc:
+        return render_detalle(request, db, activa, s, error=str(exc), status=422)
+    return render_detalle(request, db, activa, s, mensaje="Solicitud rechazada.")

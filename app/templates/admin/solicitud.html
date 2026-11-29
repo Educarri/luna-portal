@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% block titulo %}Solicitud — Panel de Luna{% endblock %}
+{% block contenido %}
+<p><a href="/admin/solicitudes">← Solicitudes</a></p>
+
+{% if mensaje %}<p class="exito" role="status">{{ mensaje }}</p>{% endif %}
+{% if error %}<p class="error alerta" role="alert">{{ error }}</p>{% endif %}
+
+<section class="tarjeta">
+  <span class="estado estado-{{ s.estado }}">{{ s.estado_texto }}</span>
+  <h1>${{ s.efectivo | pesos }} en efectivo</h1>
+  <p>QR por <strong>${{ s.total_tarjeta | pesos }}</strong> en {{ s.cuotas }} {{ "cuota" if s.cuotas == 1 else "cuotas" }}
+    · tarifa del {{ s.tarifa_vigente_desde.strftime("%d/%m/%Y") }} (comisión {{ s.comision_mp | porcentaje }} + IVA, margen {{ s.margen | porcentaje }})</p>
+  <p><small>ID {{ s.id }} · enviada el {{ s.creada_en | fecha }}{% if s.tope_al_enviar %} · tope de la cuenta al enviar: ${{ s.tope_al_enviar | pesos }}{% endif %}</small></p>
+</section>
+
+<section class="tarjeta" aria-labelledby="titulo-datos">
+  <h2 id="titulo-datos">Datos declarados</h2>
+  <dl class="datos">
+    <dt>Nombre</dt><dd>{{ s.nombre }} {{ s.apellido }}</dd>
+    {% if invitacion %}<dt>Invitación para</dt><dd>{{ invitacion.nombre }} {{ invitacion.apellido }}</dd>{% endif %}
+    <dt>DNI</dt><dd>{{ s.dni }}</dd>
+    <dt>CUIL</dt><dd>{{ s.cuil }}</dd>
+    <dt>Nacimiento</dt><dd>{{ s.fecha_nacimiento }}</dd>
+    <dt>Celular</dt><dd>{{ s.telefono }}</dd>
+    <dt>Localidad</dt><dd>{{ s.localidad }}</dd>
+    <dt>CBU/CVU</dt><dd>{{ s.cbu }}</dd>
+    <dt>Tarjeta</dt><dd>{{ marcas.get(s.tarjeta_marca, s.tarjeta_marca) }} terminada en {{ s.tarjeta_ultimos4 }}</dd>
+    <dt>Cuenta de Google</dt><dd>{{ s.usuario.email }}</dd>
+  </dl>
+  <p class="aviso"><strong>Regla:</strong> nunca cambies un CBU ni un teléfono por WhatsApp, mail o llamada. Si hay que cambiar algo, se rechaza y el cliente envía una nueva.</p>
+</section>
+
+{% if s.estado == "rechazada" and s.nota_revision %}
+<section class="tarjeta"><h2>Motivo del rechazo</h2><p>{{ s.nota_revision }}</p></section>
+{% endif %}
+
+{% block checklist %}{% endblock %}
+
+{% if s.activa %}
+<section class="tarjeta" aria-labelledby="titulo-rechazar">
+  <h2 id="titulo-rechazar">Rechazar</h2>
+  <form class="formulario" action="/admin/solicitudes/{{ s.id }}/rechazar" method="post">
+    <input type="hidden" name="csrf_token" value="{{ csrf }}">
+    <div class="campo">
+      <label for="nota-rechazo">Motivo (el cliente no lo ve)</label>
+      <input id="nota-rechazo" name="nota" maxlength="1000" required>
+    </div>
+    <button type="submit" class="boton-secundario">Rechazar solicitud</button>
+  </form>
+</section>
+{% endif %}
+{% endblock %}

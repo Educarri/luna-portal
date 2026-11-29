@@ -9,12 +9,12 @@ from app.models.usuario import Usuario
 from app.services.sesiones import ahora
 
 
-def auditar(db: Session, actor: Usuario, accion: str, objeto_tipo: str | None = None,
+def auditar(db: Session, actor: Usuario | None, accion: str, objeto_tipo: str | None = None,
             objeto_id: object | None = None, **detalle) -> Auditoria:
     """`detalle`: solo ids, montos, estados o nombres de campos. Nunca datos personales."""
     registro = Auditoria(
         creado_en=ahora(),
-        actor_id=actor.id,
+        actor_id=actor.id if actor is not None else None,
         accion=accion,
         objeto_tipo=objeto_tipo,
         objeto_id=None if objeto_id is None else str(objeto_id),
