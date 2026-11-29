@@ -8,7 +8,7 @@ from sqlalchemy import select, text
 from app.core.config import COOKIE_SESION
 from app.models import IntentoRechazado, Sesion, Solicitud, Usuario
 from app.services.solicitudes import MENSAJE_EN_CURSO, MENSAJE_GENERICO
-from tests.ayudas import habilitar, usuario_de_la_sesion
+from tests.ayudas import habilitar, rechazar_hace, usuario_de_la_sesion
 from tests.test_auth import loguear
 from tests.test_validaciones import FORM_OK
 
@@ -217,8 +217,7 @@ def test_alertas_de_coincidencias(client, db, tarifas):
     loguear(client)
     enviar(client, db)
     primera = db.scalars(select(Solicitud)).one()
-    primera.estado = "rechazada"
-    db.commit()
+    rechazar_hace(db, solicitud=primera)
     # Otra persona (otro DNI) usa el mismo CBU y el mismo teléfono desde otra cuenta
     loguear(client, sub="otra", email="otra@example.com")
     enviar(client, db, dni="12345678", cuil="20123456786")
@@ -231,8 +230,7 @@ def test_alertas_de_coincidencias(client, db, tarifas):
 def test_alerta_mismo_dni_desde_otra_cuenta(client, db, tarifas):
     loguear(client)
     enviar(client, db)
-    db.execute(text("UPDATE solicitud SET estado='rechazada'"))
-    db.commit()
+    rechazar_hace(db)
     loguear(client, sub="otra", email="otra@example.com")
     enviar(client, db)
     nueva = db.scalars(select(Solicitud).where(Solicitud.estado == "enviada")).one()
@@ -254,8 +252,7 @@ def test_dni_con_cero_adelante_no_saltea_la_unicidad(client, db, tarifas):
 def test_alerta_dni_otra_cuenta_con_ceros_adelante(client, db, tarifas):
     loguear(client)
     enviar(client, db, dni="1234567", cuil="20012345675")
-    db.execute(text("UPDATE solicitud SET estado='rechazada'"))
-    db.commit()
+    rechazar_hace(db)
     loguear(client, sub="otra", email="otra@example.com")
     enviar(client, db, dni="01.234.567", cuil="20012345675")
     nueva = db.scalars(select(Solicitud).where(Solicitud.estado == "enviada")).one()

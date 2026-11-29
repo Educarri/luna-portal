@@ -8,7 +8,7 @@ from app.models import AlertaReconocida, Auditoria, Solicitud, Usuario
 from app.services import alertas as servicio
 from app.services.invitaciones import deshabilitar_cuenta, invitacion_de
 from app.services.sesiones import ahora
-from tests.ayudas import admin_de_prueba, habilitar, nueva_invitacion, usuario_de_la_sesion
+from tests.ayudas import admin_de_prueba, habilitar, nueva_invitacion, rechazar_hace, usuario_de_la_sesion
 from tests.test_admin import csrf_actual, loguear_admin
 from tests.test_auth import loguear
 from tests.test_solicitudes import enviar
@@ -41,8 +41,11 @@ def tipos(db, s):
 
 
 def cerrar(db, s, estado="rechazada"):
-    s.estado = estado
-    db.commit()
+    if estado == "rechazada":
+        rechazar_hace(db, solicitud=s)  # fuera de la espera después de un rechazo
+    else:
+        s.estado = estado
+        db.commit()
 
 
 # ── Reglas ────────────────────────────────────────────────────────────────

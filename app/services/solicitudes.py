@@ -3,19 +3,22 @@ Alta y consulta de solicitudes.
 """
 import uuid
 from dataclasses import dataclass
+from datetime import datetime, time, timedelta
 
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.cifrado import indice_ciego
-from app.core.config import TERMINOS_VERSION
+from app.core.config import TERMINOS_VERSION, ZONA_HORARIA
 from app.models.solicitud import ESTADOS_ACTIVOS, Solicitud
 from app.models.tarifa import TarjetaTarifa
 from app.models.invitacion import Invitacion
 from app.models.usuario import Usuario
 from app.services.sesiones import ahora
 from app.services.simulador import Simulacion, formatear_pesos
+from app.services.tarifas import hoy_argentina
+from app.services.configuracion import valor as config
 from app.services.intentos import registrar_intento
 from app.services.invitaciones import invitacion_de
 from app.services.validaciones import DatosSolicitud, limpiar_user_agent, nombres_coinciden
@@ -50,6 +53,12 @@ def solicitud_activa_misma_persona(db: Session, dni_h: str, cuil_h: str) -> Soli
         .where(or_(Solicitud.dni_hmac == dni_h, Solicitud.cuil_hmac == cuil_h), Solicitud.estado.in_(ESTADOS_ACTIVOS))
         .limit(1)
     ).first()
+
+
+def solicitudes_de_hoy(db: Session) -> int:
+    """Solicitudes creadas hoy (día de Argentina)."""
+    inicio = datetime.combine(hoy_argentina(), time.min, tzinfo=ZONA_HORARIA)
+    return db.scalar(select(func.count()).select_from(Solicitud).where(Solicitud.creada_en >= inicio)) or 0
 
 
 def mensaje_tope(tope) -> str:
@@ -110,6 +119,18 @@ def crear_solicitud(
         registrar_intento(db, usuario, "supera_tope", evidencia.ip, efectivo=sim.efectivo,
                           solicitud_existente_id=existente.id if existente else None, **hmacs)
         raise SolicitudRechazada(mensaje_tope(usuario.tope_efectivo or 0))
+
+    # Reglas de /admin/configuracion. Van después del tope (que no depende del DNI) y responden con el mismo
+    # mensaje genérico que F4: no se le dice al cliente cuál fue el motivo.
+    espera = config(db, "espera_tras_rechazo_dias")
+    if espera and db.scalars(select(Solicitud.id).where(
+            Solicitud.estado == "rechazada", Solicitud.actualizada_en >= ahora() - timedelta(days=espera),
+            or_(Solicitud.dni_hmac == dni_h, Solicitud.usuario_id == usuario.id)).limit(1)).first() is not None:
+        registrar_intento(db, usuario, "espera_tras_rechazo", evidencia.ip, efectivo=sim.efectivo, **hmacs)
+        raise SolicitudRechazada(MENSAJE_GENERICO)
+    if solicitudes_de_hoy(db) >= config(db, "limite_diario_solicitudes"):
+        registrar_intento(db, usuario, "limite_diario", evidencia.ip, efectivo=sim.efectivo, **hmacs)
+        raise SolicitudRechazada(MENSAJE_GENERICO)
 
     if existente is not None:
         # F4/F5: respuesta genérica; el intento queda registrado sobre la solicitud existente (alerta en /admin).

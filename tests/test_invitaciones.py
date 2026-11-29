@@ -15,7 +15,7 @@ from app.routes import auth as auth_mod
 from app.services import invitaciones as servicio
 from app.services.invitaciones import ResultadoUso, hash_token, usar_invitacion
 from app.services.sesiones import ahora
-from tests.ayudas import habilitar, nueva_invitacion, usuario_de_la_sesion
+from tests.ayudas import habilitar, nueva_invitacion, rechazar_hace, usuario_de_la_sesion
 from tests.test_admin import csrf_actual, loguear_admin
 from tests.test_auth import claims, loguear
 from tests.test_solicitudes import enviar
@@ -244,8 +244,7 @@ def test_nombre_con_otras_tildes_y_mayusculas_no_alerta(client, db, tarifas):
 def test_alerta_otro_cuil_desde_la_misma_cuenta(client, db, tarifas):
     loguear(client)
     enviar(client, db)
-    db.execute(text("UPDATE solicitud SET estado='rechazada'"))
-    db.commit()
+    rechazar_hace(db)
     enviar(client, db, dni="12345678", cuil="20123456786")
     nueva = db.scalars(select(Solicitud).where(Solicitud.estado == "enviada")).one()
     assert "cuil_distinto_misma_cuenta" in {a["tipo"] for a in nueva.alertas}

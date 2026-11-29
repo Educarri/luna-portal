@@ -20,6 +20,8 @@ MOTIVOS_INTENTO = {
     "invitacion_no_valida": "Intentó usar un link de invitación vencido, revocado o inexistente",
     "invitacion_cuenta_ya_habilitada": "Una cuenta ya habilitada intentó usar otro link de invitación",
     "invitacion_cuenta_deshabilitada": "Una cuenta que Luna deshabilitó intentó usar otro link de invitación",
+    "espera_tras_rechazo": "Volvió a pedir antes de que pasara la espera después de un rechazo",
+    "limite_diario": "Se había alcanzado el límite diario de solicitudes nuevas",
 }
 _LISTA_MOTIVOS = ", ".join(f"'{m}'" for m in MOTIVOS_INTENTO)
 

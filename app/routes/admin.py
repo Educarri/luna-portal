@@ -13,7 +13,14 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.core.config import ADMIN_AUTH_MAX_EDAD, BASE_URL, GOOGLE_REDIRECT_URI, SIM_MONTO_MAX, TOPE_CLIENTE_NUEVO
+from app.core.config import (
+    ADMIN_AUTH_MAX_EDAD,
+    BASE_URL,
+    CUOTAS_PERMITIDAS,
+    GOOGLE_REDIRECT_URI,
+    SIM_MONTO_MAX,
+    TOPE_CLIENTE_NUEVO,
+)
 from app.core.deps import es_sesion_admin, sesion_opcional, verificar_csrf_admin
 from app.core.limites import limitar_por_ip
 from app.core.templates import contexto_sesion, templates
@@ -35,7 +42,9 @@ from app.services.invitaciones import (
     revocar_invitacion,
     validar_datos_invitacion,
 )
+from app.services import configuracion, tarifas_admin
 from app.services.sesiones import SesionActiva
+from app.services.tarifas import hoy_argentina
 from app.services.simulador import formatear_pesos
 
 router = APIRouter(prefix="/admin")
@@ -212,3 +221,55 @@ def recomendados(request: Request, usuario_id: str, activa: SesionActiva | None 
         raise HTTPException(status_code=404, detail="No encontramos esa cuenta.")
     return templates.TemplateResponse(request, "admin/recomendados.html", {
         **contexto_sesion(activa), "raiz": raiz, "arbol": arbol_recomendados(db, uid)})
+
+
+# ── Configuración: reglas y tarifas ───────────────────────────────────────
+def _render_configuracion(request, db, activa, mensaje=None, errores=None, valores_form=None, errores_tarifa=None,
+                          tarifa_form=None, status=200):
+    return templates.TemplateResponse(request, "admin/configuracion.html", {
+        **contexto_sesion(activa),
+        "parametros": configuracion.PARAMETROS,
+        "valores": configuracion.valores(db),
+        "valores_form": valores_form or {},
+        "errores": errores or errores_tarifa or {},
+        "errores_tarifa": errores_tarifa or {},
+        "tarifa_form": tarifa_form or {},
+        "tarifas": tarifas_admin.resumen(db),
+        "cuotas_permitidas": CUOTAS_PERMITIDAS,
+        "hoy": hoy_argentina().isoformat(),
+        "mensaje": mensaje,
+    }, status_code=status)
+
+
+@router.get("/configuracion", response_class=HTMLResponse)
+def ver_configuracion(request: Request, activa: SesionActiva | None = Depends(sesion_opcional),
+                      db: Session = Depends(get_db)):
+    if (ir := admin_o_login(activa)) is not None:
+        return ir
+    return _render_configuracion(request, db, activa)
+
+
+@router.post("/configuracion", response_class=HTMLResponse)
+async def guardar_configuracion(request: Request, activa: SesionActiva = Depends(verificar_csrf_admin),
+                                db: Session = Depends(get_db)):
+    form = await request.form()
+    valores_form = {c: str(form.get(c, ""))[:20] for c in configuracion.PARAMETROS}
+    try:
+        cambiadas = configuracion.guardar(db, activa.usuario, valores_form)
+    except configuracion.ConfiguracionInvalida as exc:
+        return _render_configuracion(request, db, activa, str(exc), exc.errores, valores_form, status=422)
+    return _render_configuracion(request, db, activa, "Reglas guardadas." if cambiadas else "No había cambios.")
+
+
+@router.post("/configuracion/tarifas", response_class=HTMLResponse)
+async def cargar_tarifa(request: Request, activa: SesionActiva = Depends(verificar_csrf_admin),
+                        db: Session = Depends(get_db)):
+    form = await request.form()
+    tarifa_form = {c: str(form.get(c, ""))[:20] for c in ("cuotas", "comision", "margen", "vigente_desde")}
+    try:
+        tarifa = tarifas_admin.cargar(db, activa.usuario, tarifa_form)
+    except tarifas_admin.TarifaInvalida as exc:
+        return _render_configuracion(request, db, activa, str(exc), errores_tarifa=exc.errores,
+                                     tarifa_form=tarifa_form, status=422)
+    return _render_configuracion(request, db, activa,
+                                 f"Tarifa de {tarifa.cuotas} cuotas cargada desde el {tarifa.vigente_desde:%d/%m/%Y}.")

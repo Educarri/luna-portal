@@ -39,3 +39,17 @@ def habilitar(db, client, **kwargs) -> Usuario:
         usar_invitacion(db, hash_token(token), usuario, "1.2.3.4")
         db.refresh(usuario)
     return usuario
+
+
+def rechazar_hace(db, dias: int = 8, solicitud=None) -> None:
+    """Marca como rechazada (hace `dias` días, fuera de la espera de 7 días) una solicitud o todas las activas."""
+    from datetime import timedelta
+
+    from app.models import Solicitud
+    from app.services.sesiones import ahora
+    filas = [solicitud] if solicitud is not None else db.scalars(
+        select(Solicitud).where(Solicitud.estado.in_(("enviada", "en_revision", "aprobada")))).all()
+    for fila in filas:
+        fila.estado = "rechazada"
+        fila.actualizada_en = ahora() - timedelta(days=dias)
+    db.commit()
