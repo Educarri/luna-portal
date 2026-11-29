@@ -2,6 +2,7 @@
 Comandos de mantenimiento (se corren en el servidor, nunca desde la web).
 
     python -m app.cli sub <email>     → `sub` de Google de una cuenta que ya entró al portal (para ADMIN_SUBS)
+    python -m app.cli demo            → datos de ejemplo para la demo local (solo en desarrollo)
 """
 import sys
 
@@ -25,6 +26,9 @@ def sub_de(email: str) -> int:
 def main(argv: list[str]) -> int:
     if len(argv) == 2 and argv[0] == "sub":
         return sub_de(argv[1])
+    if argv == ["demo"]:
+        from app.demo import cargar
+        return cargar()
     print(__doc__)
     return 2
 

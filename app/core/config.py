@@ -58,6 +58,15 @@ ADMIN_AUTH_MAX_EDAD = timedelta(hours=12)
 SESION_ADMIN_INACTIVIDAD = timedelta(minutes=30)
 SESION_ADMIN_ABSOLUTA = timedelta(hours=4)
 
+# ── Checklist de desembolso ───────────────────────────────────────────────
+# "simple" (demo y operación actual): el portal solo toma solicitudes; Luna revisa alertas, consulta BCRA/ARCA,
+# llama, aprueba o rechaza, y el cobro y la transferencia siguen por fuera, como siempre.
+# "completo": suma los pasos 3 a 6 (QR, pago acreditado, titular del CBU = CUIL, ID de pago y comprobante).
+# El código de los dos modos está siempre; esto solo elige cuál se usa.
+CHECKLIST_DESEMBOLSO = os.getenv("CHECKLIST_DESEMBOLSO", "simple")
+if CHECKLIST_DESEMBOLSO not in {"simple", "completo"}:
+    raise RuntimeError(f"CHECKLIST_DESEMBOLSO inválido: '{CHECKLIST_DESEMBOLSO}'. Valores válidos: simple, completo")
+
 # ── Mail de avisos a Luna (SMTP genérico) ─────────────────────────────────
 # Los avisos llevan solo un ID o una cantidad, nunca datos personales. Sin SMTP_HOST no se manda nada.
 SMTP_HOST = os.getenv("SMTP_HOST", "")

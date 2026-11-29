@@ -1,5 +1,5 @@
 <section class="tarjeta" aria-labelledby="titulo-checklist">
-  <h2 id="titulo-checklist">Checklist antes de desembolsar</h2>
+  <h2 id="titulo-checklist">{{ "Checklist antes de desembolsar" if checklist_completo else "Checklist antes de aprobar" }}</h2>
   <p class="aviso">En orden. Un paso marcado no se desmarca: si algo no cierra, rechazá la solicitud.</p>
   <ol class="checklist">
     {% for item in checklist %}
@@ -49,11 +49,15 @@
     {% endif %}
     {% endfor %}
   </ol>
-  {% if espera %}<p class="aviso">Monto alto: el paso 5 se habilita desde el {{ espera | fecha }}.</p>{% endif %}
+  {% if espera and checklist_completo %}<p class="aviso">Monto alto: el paso 5 se habilita desde el {{ espera | fecha }}.</p>{% endif %}
+  {% if s.estado == "aprobada" and not checklist_completo %}
+  <p class="aviso">Aprobada. Contactá a la persona y seguí como siempre: el cobro y la transferencia se hacen por fuera del portal.
+    Cuando termines, marcala como finalizada.</p>
+  {% endif %}
   {% if s.estado == "aprobada" %}
   <form action="/admin/solicitudes/{{ s.id }}/finalizar" method="post">
     <input type="hidden" name="csrf_token" value="{{ csrf }}">
-    <button type="submit" class="boton boton-oro">Marcar como finalizada (cobrada y desembolsada)</button>
+    <button type="submit" class="boton boton-oro">{{ "Marcar como finalizada (cobrada y desembolsada)" if checklist_completo else "Marcar como finalizada" }}</button>
   </form>
   <p><a href="/admin/solicitudes/{{ s.id }}/ficha">Ficha para el backoffice</a></p>
   {% elif s.estado == "finalizada" %}

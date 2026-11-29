@@ -34,6 +34,9 @@ docker compose up -d            # PostgreSQL en localhost:5433 (requiere Docker 
 Sin Docker, para probar rápido: `DATABASE_URL=sqlite+pysqlite:///portal_dev.db` en `.env`
 (solo desarrollo; producción usa PostgreSQL).
 
+## Demo local
+Ver [DEMO.md](DEMO.md): preparación, datos de ejemplo (`python -m app.cli demo`) y guion.
+
 ## Antes de la primera invitación real (obligatorio)
 1. **Cuenta de Google de Luna** (la de `ADMIN_SUBS`): verificación en 2 pasos activada, idealmente con passkey.
    El portal no lo puede comprobar (Google no lo informa): revisarlo a mano en https://myaccount.google.com/security.

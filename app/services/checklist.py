@@ -8,6 +8,9 @@ de MP y comprobante. "Finalizada" solo con todos los pasos y sin alertas sin rev
 - Paso 8 (nunca cambiar CBU ni teléfono) es una regla: la solicitud no tiene forma de editarse.
 - Paso 9 (espera para montos altos) se exige antes del paso 5.
 Un paso marcado no se desmarca: si algo salió mal, se rechaza la solicitud (todo queda auditado).
+
+Con CHECKLIST_DESEMBOLSO="simple" (por defecto) solo se usan los pasos antes de aprobar: el cobro y la transferencia
+siguen por fuera del portal y "finalizada" se marca cuando Luna terminó. Los pasos 3 a 6 quedan definidos acá.
 """
 import json
 import re
@@ -57,7 +60,20 @@ PASOS = (
                          "solicitud", False, bloqueante=True),
     Paso("registro", "6", "Registré el ID de pago de Mercado Pago y el comprobante de la transferencia", False),
 )
-POR_CLAVE = {p.clave: p for p in PASOS}
+
+
+def checklist_completo() -> bool:
+    from app.core import config  # se lee en cada llamada: los tests pueden cambiar el modo
+    return config.CHECKLIST_DESEMBOLSO == "completo"
+
+
+def pasos_activos() -> tuple[Paso, ...]:
+    """Modo "simple": solo los pasos antes de aprobar. Los demás siguen definidos, pero no se usan ni se muestran."""
+    return PASOS if checklist_completo() else tuple(p for p in PASOS if p.antes_de_aprobar)
+
+
+def por_clave() -> dict[str, Paso]:
+    return {p.clave: p for p in pasos_activos()}
 
 
 def marcados(db: Session, s: Solicitud) -> dict[str, ChecklistPaso]:
@@ -105,7 +121,8 @@ def bloqueo(db: Session, s: Solicitud, paso: Paso, hechos: dict[str, ChecklistPa
         return "Este paso es antes de aprobar."
     if not paso.antes_de_aprobar and s.estado != "aprobada":
         return "Primero hay que aprobar la solicitud."
-    anteriores = PASOS[:PASOS.index(paso)]
+    activos = pasos_activos()
+    anteriores = activos[:activos.index(paso)]
     if faltan := [p.numero for p in anteriores if p.clave not in hechos]:
         return f"Antes hay que marcar el paso {faltan[0]}."
     if paso.clave in ("alertas", "pago", "titular") and pendientes(calcular(db, s)):
@@ -120,7 +137,7 @@ def estado(db: Session, s: Solicitud) -> list[dict]:
     hechos = marcados(db, s)
     return [{"paso": p, "marcado": hechos.get(p.clave), "bloqueo": bloqueo(db, s, p, hechos),
              "datos": json.loads(hechos[p.clave].datos) if p.clave in hechos and hechos[p.clave].datos else {}}
-            for p in PASOS]
+            for p in pasos_activos()]
 
 
 def _fecha_acreditacion(texto: str, s: Solicitud) -> datetime:
@@ -135,7 +152,7 @@ def _fecha_acreditacion(texto: str, s: Solicitud) -> datetime:
 
 
 def marcar(db: Session, admin: Usuario, s: Solicitud, clave: str, form: dict[str, str]) -> Paso:
-    paso = POR_CLAVE.get(clave)
+    paso = por_clave().get(clave)
     if paso is None:
         raise AccionInvalida("Ese paso no existe.")
     if (motivo := bloqueo(db, s, paso, marcados(db, s))) is not None:
@@ -184,7 +201,7 @@ def marcar(db: Session, admin: Usuario, s: Solicitud, clave: str, form: dict[str
 
 def _faltantes(db: Session, s: Solicitud, antes_de_aprobar: bool) -> list[str]:
     hechos = marcados(db, s)
-    return [p.numero for p in PASOS if (p.antes_de_aprobar or not antes_de_aprobar) and p.clave not in hechos]
+    return [p.numero for p in pasos_activos() if (p.antes_de_aprobar or not antes_de_aprobar) and p.clave not in hechos]
 
 
 def aprobar(db: Session, admin: Usuario, s: Solicitud) -> None:

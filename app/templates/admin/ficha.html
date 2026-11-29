@@ -20,9 +20,10 @@
     <dt>Efectivo a entregar</dt><dd>${{ s.efectivo | pesos }}</dd>
     <dt>Total en el QR</dt><dd>${{ s.total_tarjeta | pesos }} en {{ s.cuotas }} cuotas</dd>
     <dt>Tarjeta</dt><dd>{{ marcas.get(s.tarjeta_marca, s.tarjeta_marca) }} ·••• {{ s.tarjeta_ultimos4 }}</dd>
-    {% set pago = verificaciones.pago.datos %}{% set registro = verificaciones.registro.datos %}
+    {# Solo las verificaciones de los pasos activos (en modo "simple" no hay pasos de cobro). #}
+    {% set pago = verificaciones.get("pago", {}).get("datos") %}{% set registro = verificaciones.get("registro", {}).get("datos") %}
     <dt>Llamada confirmada</dt><dd>{{ "Sí" if verificaciones.llamada.marcado else "No" }}</dd>
-    <dt>Titular del CBU = CUIL</dt><dd>{{ "Sí" if verificaciones.titular.marcado else "Todavía no" }}</dd>
+    {% if "titular" in verificaciones %}<dt>Titular del CBU = CUIL</dt><dd>{{ "Sí" if verificaciones.titular.marcado else "Todavía no" }}</dd>{% endif %}
     {% if pago %}<dt>Pago acreditado</dt><dd>{{ pago.acreditado_en[:16] | replace("T", " ") }}{{ " (fondos liberados)" if pago.fondos_liberados }}</dd>{% endif %}
     {% if registro %}<dt>ID de pago de MP</dt><dd>{{ registro.mp_pago_id }}</dd><dt>Comprobante</dt><dd>{{ registro.comprobante }}</dd>{% endif %}
     {% if invitacion and invitacion.recomendado_por_texto %}<dt>Recomendado por</dt><dd>{{ invitacion.recomendado_por_texto }}</dd>{% endif %}

@@ -74,6 +74,7 @@ def render_detalle(request: Request, db: Session, activa: SesionActiva, s: Solic
             "espera": servicio_checklist.espera_hasta(db, s),
             "exige_fondos": servicio_checklist.exige_fondos_liberados(db, s),
             "falta_fondos": servicio_checklist.falta_confirmar_fondos(db, s),
+            "checklist_completo": servicio_checklist.checklist_completo(),
             "entidad": entidad_cbu(s.cbu),
             "invitacion": invitacion_de(db, s.usuario),
             "marcas": MARCAS_TARJETA,
