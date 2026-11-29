@@ -297,3 +297,32 @@ def cadena_recomendaciones(db: Session, inv: Invitacion, maximo: int = 5) -> lis
 def recomendados_por(db: Session, usuario_id: uuid.UUID) -> int:
     """Cuántas invitaciones salieron recomendadas por esta cuenta."""
     return len(db.scalars(select(Invitacion.id).where(Invitacion.recomendado_por_usuario_id == usuario_id)).all())
+
+
+def arbol_recomendados(db: Session, usuario_id: uuid.UUID, profundidad: int = 5) -> list[dict]:
+    """Descendientes de una cuenta ("recomendó a… que recomendó a…"), con el resultado de cada uno."""
+    from app.models.solicitud import Solicitud  # evita import circular (solicitudes → invitaciones)
+
+    def rama(uid: uuid.UUID, nivel: int, vistos: set) -> list[dict]:
+        if nivel > profundidad:
+            return []
+        nodos = []
+        for inv in db.scalars(select(Invitacion).where(Invitacion.recomendado_por_usuario_id == uid)
+                              .order_by(Invitacion.creada_en)):
+            if inv.id in vistos:
+                continue
+            vistos.add(inv.id)
+            estados: dict[str, int] = {}
+            if inv.usuario_id:
+                for estado in db.scalars(select(Solicitud.estado).where(Solicitud.usuario_id == inv.usuario_id)):
+                    estados[estado] = estados.get(estado, 0) + 1
+            nodos.append({
+                "inv": inv,
+                "estado": estado_vigente(inv),
+                "solicitudes": estados,
+                "deshabilitada": bool(inv.usuario and inv.usuario.deshabilitada_en),
+                "hijos": rama(inv.usuario_id, nivel + 1, vistos) if inv.usuario_id else [],
+            })
+        return nodos
+
+    return rama(usuario_id, 1, set())

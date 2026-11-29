@@ -13,6 +13,7 @@ from app.core.templates import contexto_sesion, templates
 from app.db.session import get_db
 from app.models.solicitud import ESTADOS, Solicitud
 from app.routes.admin import admin_o_login
+from app.services.alertas import ReconocimientoInvalido, calcular, entidad_cbu, pendientes, reconocer
 from app.services.auditoria import auditar
 from app.services.invitaciones import invitacion_de
 from app.services.revision import AccionInvalida, campos_sin_integridad, cantidades_por_estado, listar, rechazar, \
@@ -47,12 +48,16 @@ def _integridad_o_409(request: Request, db: Session, activa: SesionActiva, s: So
 
 def render_detalle(request: Request, db: Session, activa: SesionActiva, s: Solicitud, mensaje: str | None = None,
                    error: str | None = None, status: int = 200):
+    alertas = calcular(db, s)
     return templates.TemplateResponse(
         request,
         "admin/solicitud.html",
         {
             **contexto_sesion(activa),
             "s": s,
+            "alertas": alertas,
+            "pendientes": pendientes(alertas),
+            "entidad": entidad_cbu(s.cbu),
             "invitacion": invitacion_de(db, s.usuario),
             "marcas": MARCAS_TARJETA,
             "mensaje": mensaje,
@@ -115,3 +120,15 @@ async def rechazar_solicitud(request: Request, solicitud_id: str, activa: Sesion
     except AccionInvalida as exc:
         return render_detalle(request, db, activa, s, error=str(exc), status=422)
     return render_detalle(request, db, activa, s, mensaje="Solicitud rechazada.")
+
+
+@router.post("/{solicitud_id}/alertas", response_class=HTMLResponse)
+async def reconocer_alerta(request: Request, solicitud_id: str, activa: SesionActiva = Depends(verificar_csrf_admin),
+                           db: Session = Depends(get_db)):
+    s = _solicitud_o_404(db, solicitud_id)
+    form = await request.form()
+    try:
+        alerta = reconocer(db, activa.usuario, s, str(form.get("clave", "")), str(form.get("nota", ""))[:600])
+    except ReconocimientoInvalido as exc:
+        return render_detalle(request, db, activa, s, error=str(exc), status=422)
+    return render_detalle(request, db, activa, s, mensaje=f"Alerta {alerta.severidad} reconocida.")

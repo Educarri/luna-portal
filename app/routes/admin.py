@@ -18,11 +18,13 @@ from app.core.deps import es_sesion_admin, sesion_opcional, verificar_csrf_admin
 from app.core.limites import limitar_por_ip
 from app.core.templates import contexto_sesion, templates
 from app.db.session import get_db
-from app.models.intento import IntentoRechazado
+from app.models.intento import MOTIVOS_INTENTO, IntentoRechazado
 from app.models.invitacion import Invitacion
+from app.models.usuario import Usuario
 from app.routes.auth import oauth
 from app.services.invitaciones import (
     InvitacionInvalida,
+    arbol_recomendados,
     cadena_recomendaciones,
     clientes_habilitados,
     crear_invitacion,
@@ -178,3 +180,35 @@ async def deshabilitar(request: Request, invitacion_id: str, activa: SesionActiv
         return _render_invitaciones(request, db, activa, mensaje=exc.errores["nota"], status=422)
     return _render_invitaciones(request, db, activa,
                                 mensaje="Cuenta deshabilitada. Para rehabilitarla, ponele un tope de nuevo.")
+
+
+# ── Intentos rechazados y árbol de recomendados ───────────────────────────
+@router.get("/intentos", response_class=HTMLResponse)
+def intentos(request: Request, motivo: str = "", activa: SesionActiva | None = Depends(sesion_opcional),
+             db: Session = Depends(get_db)):
+    if (ir := admin_o_login(activa)) is not None:
+        return ir
+    consulta = select(IntentoRechazado).order_by(IntentoRechazado.creado_en.desc()).limit(300)
+    if motivo in MOTIVOS_INTENTO:
+        consulta = consulta.where(IntentoRechazado.motivo == motivo)
+    filas = list(db.scalars(consulta))
+    usuarios = {u.id: u for u in db.scalars(select(Usuario).where(Usuario.id.in_({f.usuario_id for f in filas})))}
+    return templates.TemplateResponse(request, "admin/intentos.html", {
+        **contexto_sesion(activa), "filas": filas, "usuarios": usuarios, "motivos": MOTIVOS_INTENTO,
+        "motivo": motivo if motivo in MOTIVOS_INTENTO else ""})
+
+
+@router.get("/recomendados/{usuario_id}", response_class=HTMLResponse)
+def recomendados(request: Request, usuario_id: str, activa: SesionActiva | None = Depends(sesion_opcional),
+                 db: Session = Depends(get_db)):
+    if (ir := admin_o_login(activa)) is not None:
+        return ir
+    try:
+        uid = uuid.UUID(usuario_id[:40])
+    except ValueError:
+        raise HTTPException(status_code=404, detail="No encontramos esa cuenta.") from None
+    raiz = db.scalars(select(Invitacion).where(Invitacion.usuario_id == uid)).first()
+    if raiz is None:
+        raise HTTPException(status_code=404, detail="No encontramos esa cuenta.")
+    return templates.TemplateResponse(request, "admin/recomendados.html", {
+        **contexto_sesion(activa), "raiz": raiz, "arbol": arbol_recomendados(db, uid)})

@@ -24,7 +24,7 @@
     <dt>Nacimiento</dt><dd>{{ s.fecha_nacimiento }}</dd>
     <dt>Celular</dt><dd>{{ s.telefono }}</dd>
     <dt>Localidad</dt><dd>{{ s.localidad }}</dd>
-    <dt>CBU/CVU</dt><dd>{{ s.cbu }}</dd>
+    <dt>CBU/CVU</dt><dd>{{ s.cbu }} <small>({{ entidad }})</small></dd>
     <dt>Tarjeta</dt><dd>{{ marcas.get(s.tarjeta_marca, s.tarjeta_marca) }} terminada en {{ s.tarjeta_ultimos4 }}</dd>
     <dt>Cuenta de Google</dt><dd>{{ s.usuario.email }}</dd>
   </dl>
@@ -34,6 +34,36 @@
 {% if s.estado == "rechazada" and s.nota_revision %}
 <section class="tarjeta"><h2>Motivo del rechazo</h2><p>{{ s.nota_revision }}</p></section>
 {% endif %}
+
+<section class="tarjeta" aria-labelledby="titulo-alertas">
+  <h2 id="titulo-alertas">Alertas {% if pendientes %}<span class="estado">{{ pendientes | length }} sin revisar</span>{% endif %}</h2>
+  {% if alertas %}
+  <ul class="lista-alertas">
+    {% for a in alertas %}
+    <li class="alerta-item severidad-{{ a.severidad | lower }}">
+      <p><span class="estado severidad">{{ a.severidad }}</span> <strong>{{ a.detalle }}</strong>
+        {% if a.relacionada_id %}<a href="/admin/solicitudes/{{ a.relacionada_id }}">Ver la otra solicitud</a>{% endif %}</p>
+      {% if a.nombres %}
+      <dl class="datos"><dt>En esta solicitud</dt><dd>{{ a.nombres[0] }}</dd><dt>En la otra</dt><dd>{{ a.nombres[1] }}</dd></dl>
+      {% endif %}
+      {% if a.reconocida %}
+      <p><small>Revisada el {{ a.reconocida.reconocida_en | fecha }}: {{ a.reconocida.nota }}</small></p>
+      {% elif a.requiere_reconocer %}
+      <form class="formulario-en-linea" action="/admin/solicitudes/{{ s.id }}/alertas" method="post">
+        <input type="hidden" name="csrf_token" value="{{ csrf }}">
+        <input type="hidden" name="clave" value="{{ a.clave }}">
+        <label for="nota-{{ loop.index }}">{{ "Justificación" if a.severidad == "ALTA" else "Qué revisaste" }}</label>
+        <input id="nota-{{ loop.index }}" name="nota" maxlength="500" required>
+        <button type="submit" class="boton-secundario">Marcar como revisada</button>
+      </form>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p>Sin alertas.</p>
+  {% endif %}
+</section>
 
 {% block checklist %}{% endblock %}
 

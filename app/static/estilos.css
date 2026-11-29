@@ -229,3 +229,10 @@ p.error.alerta { border-left-color: var(--error); }
 .datos { display: grid; grid-template-columns: minmax(7rem, max-content) 1fr; gap: 0.35rem 1rem; margin: 0 0 1rem; }
 .datos dt { color: var(--texto-suave); }
 .datos dd { margin: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.lista-alertas { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 12px; }
+.alerta-item { border-left: 4px solid var(--borde); padding: 4px 0 4px 12px; }
+.alerta-item.severidad-alta { border-left-color: var(--error); }
+.alerta-item.severidad-media { border-left-color: var(--oro); }
+.severidad-alta .severidad { background: var(--error); color: var(--superficie); }
+.arbol { list-style: none; margin: 0.25rem 0 0.25rem 0.75rem; padding-left: 0.75rem; border-left: 2px solid var(--borde); }
+.arbol li { margin: 0.4rem 0; }

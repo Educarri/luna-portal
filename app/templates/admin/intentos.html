@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block titulo %}Intentos rechazados — Panel de Luna{% endblock %}
+{% block contenido %}
+<p><a href="/admin">← Panel</a></p>
+<h1>Intentos rechazados</h1>
+<p class="aviso">Pedidos que el portal frenó. No guardan datos en claro: sirven para ver patrones (la misma cuenta, el mismo DNI o el mismo link intentando varias veces).</p>
+<nav class="filtros" aria-label="Filtrar por motivo">
+  <a href="/admin/intentos"{% if not motivo %} aria-current="page"{% endif %}>Todos</a>
+  {% for clave, texto in motivos.items() %}
+  <a href="/admin/intentos?motivo={{ clave }}"{% if motivo == clave %} aria-current="page"{% endif %}>{{ texto }}</a>
+  {% endfor %}
+</nav>
+{% if filas %}
+<ul class="lista-solicitudes">
+  {% for i in filas %}
+  <li class="tarjeta">
+    <strong>{{ motivos.get(i.motivo, i.motivo) }}</strong>
+    <small>{{ i.creado_en | fecha }} · cuenta {{ usuarios[i.usuario_id].email if i.usuario_id in usuarios else "?" }}{% if i.efectivo %} · pidió ${{ i.efectivo | pesos }}{% endif %}</small>
+    {% if i.solicitud_existente_id %}<p><a href="/admin/solicitudes/{{ i.solicitud_existente_id }}">Ver la solicitud existente</a></p>{% endif %}
+  </li>
+  {% endfor %}
+</ul>
+{% else %}
+<p class="tarjeta">No hay intentos rechazados{% if motivo %} con ese motivo{% endif %}.</p>
+{% endif %}
+{% endblock %}

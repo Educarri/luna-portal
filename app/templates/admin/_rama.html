@@ -1,0 +1,10 @@
+<ul class="arbol">
+  {% for n in nodos %}
+  <li>
+    <strong>{{ n.inv.nombre }} {{ n.inv.apellido }}</strong>
+    <small>{{ {"pendiente": "invitación pendiente", "usada": "habilitada", "revocada": "revocada", "vencida": "vencida"}[n.estado] }}{% if n.deshabilitada %} · <span class="error">deshabilitada</span>{% endif %}{% if n.inv.usuario %} · {{ n.inv.usuario.email }}{% endif %}</small>
+    {% if n.solicitudes %}<small> · {% for estado, cantidad in n.solicitudes.items() %}{{ cantidad }} {{ estado }}{{ ", " if not loop.last }}{% endfor %}</small>{% endif %}
+    {% if n.hijos %}{% with nodos=n.hijos %}{% include "admin/_rama.html" %}{% endwith %}{% endif %}
+  </li>
+  {% endfor %}
+</ul>

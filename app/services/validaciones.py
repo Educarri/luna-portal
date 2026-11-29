@@ -258,9 +258,31 @@ def nombre_para_comparar(texto: str) -> list[str]:
     return re.sub(r"[-']", " ", sin_marcas).split()
 
 
+# Partículas que no identifican a nadie ("María de la Fuente" = "María Fuente" = "María Delafuente").
+PARTICULAS = frozenset({"de", "del", "la", "las", "los", "y", "e", "da", "das", "do", "dos", "di", "van", "von",
+                        "der", "le", "du", "st", "san"})
+
+
+def _formas(texto: str) -> set[str]:
+    """Palabras significativas, más la forma pegada (con y sin partículas): "De la Fuente" → {fuente, delafuente}."""
+    todas = nombre_para_comparar(texto)
+    palabras = [p for p in todas if p not in PARTICULAS]
+    formas = set(palabras)
+    for pegada in ("".join(todas), "".join(palabras)):
+        if pegada:
+            formas.add(pegada)
+    return formas
+
+
+def comparar_nombres(nombre_a: str, apellido_a: str, nombre_b: str, apellido_b: str) -> str:
+    """"igual": algún apellido y algún nombre en común (tolera apellido de casada o compuesto incompleto,
+    segundo nombre omitido, tildes, partículas). "parcial": alguna palabra en común. "distinto": ninguna."""
+    if _formas(apellido_a) & _formas(apellido_b) and _formas(nombre_a) & _formas(nombre_b):
+        return "igual"
+    if (_formas(nombre_a) | _formas(apellido_a)) & (_formas(nombre_b) | _formas(apellido_b)):
+        return "parcial"
+    return "distinto"
+
+
 def nombres_coinciden(nombre_a: str, apellido_a: str, nombre_b: str, apellido_b: str) -> bool:
-    """Mismo apellido (mismas palabras) y al menos un nombre en común. Tolera tildes, mayúsculas,
-    guiones y un segundo nombre omitido."""
-    mismos_apellidos = set(nombre_para_comparar(apellido_a)) == set(nombre_para_comparar(apellido_b))
-    algun_nombre = bool(set(nombre_para_comparar(nombre_a)) & set(nombre_para_comparar(nombre_b)))
-    return mismos_apellidos and algun_nombre
+    return comparar_nombres(nombre_a, apellido_a, nombre_b, apellido_b) == "igual"

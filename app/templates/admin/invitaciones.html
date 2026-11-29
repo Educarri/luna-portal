@@ -61,7 +61,7 @@
         {% if inv.recomendado_por_texto %}{{ inv.recomendado_por_texto }}{% endif %}
         {% for anterior in f.cadena %}{% if loop.first and inv.recomendado_por_texto %} · {% endif %}{{ " ← " if not loop.first }}{{ anterior.nombre }} {{ anterior.apellido }}{% endfor %}
       </p>
-      {% if f.recomendados %}<p class="aviso">Recomendó a {{ f.recomendados }} {{ "persona" if f.recomendados == 1 else "personas" }}.</p>{% endif %}
+      {% if f.recomendados %}<p class="aviso">Recomendó a {{ f.recomendados }} {{ "persona" if f.recomendados == 1 else "personas" }}. <a href="/admin/recomendados/{{ inv.usuario_id }}">Ver a quiénes</a></p>{% endif %}
       {% if f.reusos %}<p class="error alerta">⚠ Alguien intentó usar este link desde otra cuenta ({{ f.reusos }} {{ "vez" if f.reusos == 1 else "veces" }}).</p>{% endif %}
       {% if inv.nota %}<p><small>Nota: {{ inv.nota }}</small></p>{% endif %}
       {% if f.deshabilitada %}<p><small>Deshabilitada el {{ inv.usuario.deshabilitada_en | fecha }}: {{ inv.usuario.nota_deshabilitacion }}</small></p>{% endif %}

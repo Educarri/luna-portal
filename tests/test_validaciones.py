@@ -257,20 +257,26 @@ def test_user_agent_se_trunca():
     assert len(limpiar_user_agent("x" * 1000)) == 300
 
 
-# ── Comparación de nombres (alerta nombre_distinto_invitacion) ────────────
-@pytest.mark.parametrize("solicitud,invitacion,coinciden", [
-    (("Ana María", "Pérez"), ("Ana", "Perez"), True),             # segundo nombre omitido, sin tilde
-    (("ANA", "PÉREZ"), ("ana", "pérez"), True),                   # mayúsculas
-    (("José", "D'Angelo"), ("Jose", "DAngelo"), False),           # apóstrofo separa palabras: "d angelo" ≠ "dangelo"
-    (("José", "D'Angelo"), ("José", "D Angelo"), True),
-    (("María", "Pérez-Gómez"), ("María", "Pérez Gómez"), True),   # guion = espacio
-    (("María", "Pérez Gómez"), ("María", "Pérez"), False),        # falta un apellido → alerta (Luna revisa)
-    (("Carlos", "Pérez"), ("Ana", "Pérez"), False),               # ningún nombre en común
-    (("Ana", "Gómez"), ("Ana", "Pérez"), False),
+# ── Comparación de nombres (alertas nombre_distinto_invitacion y mismo_dni_otro_nombre) ──
+@pytest.mark.parametrize("solicitud,otro,esperado", [
+    (("Ana María", "Pérez"), ("Ana", "Perez"), "igual"),               # segundo nombre omitido, sin tilde
+    (("ANA", "PÉREZ"), ("ana", "pérez"), "igual"),                     # mayúsculas
+    (("José", "D'Angelo"), ("Jose", "DAngelo"), "igual"),              # forma pegada
+    (("María", "Pérez-Gómez"), ("María", "Pérez Gómez"), "igual"),     # guion = espacio
+    (("María", "Pérez"), ("María", "Pérez de Gómez"), "igual"),        # apellido de casada
+    (("María", "García Fernández"), ("María", "García"), "igual"),     # compuesto incompleto
+    (("Lucía", "De la Fuente"), ("Lucia", "Delafuente"), "igual"),     # partículas
+    (("Pablo", "Di Stefano"), ("Pablo", "Distefano"), "igual"),
+    (("Ana", "Gómez"), ("Ana", "Pérez"), "parcial"),                   # solo el nombre
+    (("Carlos", "Pérez"), ("Ana", "Pérez"), "parcial"),                # solo el apellido
+    (("Carlos", "Gómez"), ("Ana", "Pérez"), "distinto"),
+    (("Ana", "de la"), ("Juan", "de los"), "distinto"),                # las partículas solas no cuentan
 ])
-def test_nombres_coinciden(solicitud, invitacion, coinciden):
-    from app.services.validaciones import nombres_coinciden
-    assert nombres_coinciden(*solicitud, *invitacion) is coinciden
+def test_comparar_nombres(solicitud, otro, esperado):
+    from app.services.validaciones import comparar_nombres, nombres_coinciden
+    assert comparar_nombres(*solicitud, *otro) == esperado
+    assert comparar_nombres(*otro, *solicitud) == esperado                 # simétrica
+    assert nombres_coinciden(*solicitud, *otro) is (esperado == "igual")
 
 
 def test_nombre_para_comparar():
