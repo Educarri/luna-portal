@@ -15,6 +15,7 @@ from app.models.solicitud import ESTADOS, Solicitud
 from app.routes.admin import admin_o_login
 from app.services.alertas import ReconocimientoInvalido, calcular, entidad_cbu, pendientes, reconocer
 from app.services.auditoria import auditar
+from app.services import checklist as servicio_checklist
 from app.services.invitaciones import invitacion_de
 from app.services.revision import AccionInvalida, campos_sin_integridad, cantidades_por_estado, listar, rechazar, \
     registrar_lectura
@@ -57,6 +58,9 @@ def render_detalle(request: Request, db: Session, activa: SesionActiva, s: Solic
             "s": s,
             "alertas": alertas,
             "pendientes": pendientes(alertas),
+            "checklist": servicio_checklist.estado(db, s),
+            "espera": servicio_checklist.espera_hasta(db, s),
+            "exige_fondos": servicio_checklist.exige_fondos_liberados(db, s),
             "entidad": entidad_cbu(s.cbu),
             "invitacion": invitacion_de(db, s.usuario),
             "marcas": MARCAS_TARJETA,
@@ -107,7 +111,8 @@ def ficha(request: Request, solicitud_id: str, activa: SesionActiva | None = Dep
         return falla
     registrar_lectura(db, activa.usuario, s, vista="ficha")
     return templates.TemplateResponse(request, "admin/ficha.html", {
-        **contexto_sesion(activa), "s": s, "marcas": MARCAS_TARJETA, "invitacion": invitacion_de(db, s.usuario)})
+        **contexto_sesion(activa), "s": s, "marcas": MARCAS_TARJETA, "invitacion": invitacion_de(db, s.usuario),
+        "verificaciones": {i["paso"].clave: i for i in servicio_checklist.estado(db, s)}})
 
 
 @router.post("/{solicitud_id}/rechazar", response_class=HTMLResponse)
@@ -132,3 +137,45 @@ async def reconocer_alerta(request: Request, solicitud_id: str, activa: SesionAc
     except ReconocimientoInvalido as exc:
         return render_detalle(request, db, activa, s, error=str(exc), status=422)
     return render_detalle(request, db, activa, s, mensaje=f"Alerta {alerta.severidad} reconocida.")
+
+
+@router.post("/{solicitud_id}/checklist/{paso}", response_class=HTMLResponse)
+async def marcar_paso(request: Request, solicitud_id: str, paso: str,
+                      activa: SesionActiva = Depends(verificar_csrf_admin), db: Session = Depends(get_db)):
+    s = _solicitud_o_404(db, solicitud_id)
+    if (falla := _integridad_o_409(request, db, activa, s)) is not None:
+        return falla
+    form = await request.form()
+    valores = {c: str(form.get(c, ""))[:600] for c in
+               ("nota", "acreditado_en", "fondos_liberados", "coincide", "mp_pago_id", "comprobante")}
+    try:
+        marcado = servicio_checklist.marcar(db, activa.usuario, s, paso[:20], valores)
+    except AccionInvalida as exc:
+        return render_detalle(request, db, activa, s, error=str(exc), status=422)
+    return render_detalle(request, db, activa, s, mensaje=f"Paso {marcado.numero} marcado.")
+
+
+@router.post("/{solicitud_id}/aprobar", response_class=HTMLResponse)
+def aprobar_solicitud(request: Request, solicitud_id: str, activa: SesionActiva = Depends(verificar_csrf_admin),
+                      db: Session = Depends(get_db)):
+    s = _solicitud_o_404(db, solicitud_id)
+    if (falla := _integridad_o_409(request, db, activa, s)) is not None:
+        return falla
+    try:
+        servicio_checklist.aprobar(db, activa.usuario, s)
+    except AccionInvalida as exc:
+        return render_detalle(request, db, activa, s, error=str(exc), status=422)
+    return render_detalle(request, db, activa, s, mensaje="Solicitud aprobada. Seguí con el QR (paso 3).")
+
+
+@router.post("/{solicitud_id}/finalizar", response_class=HTMLResponse)
+def finalizar_solicitud(request: Request, solicitud_id: str, activa: SesionActiva = Depends(verificar_csrf_admin),
+                        db: Session = Depends(get_db)):
+    s = _solicitud_o_404(db, solicitud_id)
+    if (falla := _integridad_o_409(request, db, activa, s)) is not None:
+        return falla
+    try:
+        servicio_checklist.finalizar(db, activa.usuario, s)
+    except AccionInvalida as exc:
+        return render_detalle(request, db, activa, s, error=str(exc), status=422)
+    return render_detalle(request, db, activa, s, mensaje="Solicitud finalizada. ✦")

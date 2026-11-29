@@ -1,0 +1,59 @@
+<section class="tarjeta" aria-labelledby="titulo-checklist">
+  <h2 id="titulo-checklist">Checklist antes de desembolsar</h2>
+  <p class="aviso">En orden. Un paso marcado no se desmarca: si algo no cierra, rechazá la solicitud.</p>
+  <ol class="checklist">
+    {% for item in checklist %}
+    {% set p = item.paso %}
+    <li class="{{ 'hecho' if item.marcado else '' }}">
+      <p><strong>{{ p.numero }}.</strong> {{ p.titulo }}{% if p.bloqueante %} <span class="estado">bloqueante</span>{% endif %}</p>
+      {% if p.clave == "qr" %}<p><small>Monto del QR: ${{ s.total_tarjeta | pesos }} · referencia: {{ s.id }}</small></p>{% endif %}
+      {% if p.clave == "titular" %}<p><small>CUIL de la solicitud: {{ s.cuil }} · CBU: {{ s.cbu }}</small></p>{% endif %}
+      {% if item.marcado %}
+      <p><small>✓ Marcado el {{ item.marcado.marcado_en | fecha }}{% if item.marcado.nota %}: {{ item.marcado.nota }}{% endif %}
+        {% if item.datos.mp_pago_id %} · pago MP {{ item.datos.mp_pago_id }} · comprobante {{ item.datos.comprobante }}{% endif %}
+        {% if item.datos.acreditado_en %} · acreditado {{ item.datos.acreditado_en[:16] | replace("T", " ") }}{{ " · fondos liberados" if item.datos.fondos_liberados }}{% endif %}</small></p>
+      {% elif item.bloqueo %}
+      <p><small>{{ item.bloqueo }}</small></p>
+      {% else %}
+      <form class="formulario" action="/admin/solicitudes/{{ s.id }}/checklist/{{ p.clave }}" method="post">
+        <input type="hidden" name="csrf_token" value="{{ csrf }}">
+        {% if p.clave == "pago" %}
+        <div class="campo"><label for="acreditado_en">Fecha y hora de acreditación</label>
+          <input id="acreditado_en" name="acreditado_en" type="datetime-local" required></div>
+        <div class="campo"><label><input type="checkbox" name="fondos_liberados" value="si"> Los fondos ya están liberados en Mercado Pago</label>
+          {% if exige_fondos %}<small>Cliente nuevo o con alertas: es obligatorio esperar la liberación.</small>{% endif %}</div>
+        {% elif p.clave == "titular" %}
+        <div class="campo"><label><input type="checkbox" name="coincide" value="si" required> El titular y el CUIT del destino coinciden con el CUIL {{ s.cuil }}</label></div>
+        {% elif p.clave == "registro" %}
+        <div class="campo"><label for="mp_pago_id">ID de pago de Mercado Pago</label>
+          <input id="mp_pago_id" name="mp_pago_id" inputmode="numeric" maxlength="20" required></div>
+        <div class="campo"><label for="comprobante">Comprobante de la transferencia</label>
+          <input id="comprobante" name="comprobante" maxlength="40" required></div>
+        {% endif %}
+        <div class="campo"><label for="nota-{{ p.clave }}">Nota{{ "" if p.clave == "bcra" else " (opcional)" }}</label>
+          <input id="nota-{{ p.clave }}" name="nota" maxlength="500"{% if p.clave == "bcra" %} required{% endif %}></div>
+        <button type="submit" class="boton-secundario">Marcar paso {{ p.numero }}</button>
+      </form>
+      {% endif %}
+    </li>
+    {% if p.clave == "llamada" and s.estado in ("enviada", "en_revision") %}
+    <li class="accion-estado">
+      <form action="/admin/solicitudes/{{ s.id }}/aprobar" method="post">
+        <input type="hidden" name="csrf_token" value="{{ csrf }}">
+        <button type="submit" class="boton boton-oro">Aprobar solicitud</button>
+      </form>
+    </li>
+    {% endif %}
+    {% endfor %}
+  </ol>
+  {% if espera %}<p class="aviso">Monto alto: el paso 5 se habilita desde el {{ espera | fecha }}.</p>{% endif %}
+  {% if s.estado == "aprobada" %}
+  <form action="/admin/solicitudes/{{ s.id }}/finalizar" method="post">
+    <input type="hidden" name="csrf_token" value="{{ csrf }}">
+    <button type="submit" class="boton boton-oro">Marcar como finalizada (cobrada y desembolsada)</button>
+  </form>
+  <p><a href="/admin/solicitudes/{{ s.id }}/ficha">Ficha para el backoffice</a></p>
+  {% elif s.estado == "finalizada" %}
+  <p><a href="/admin/solicitudes/{{ s.id }}/ficha">Ficha para el backoffice</a></p>
+  {% endif %}
+</section>

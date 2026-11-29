@@ -65,7 +65,7 @@
   {% endif %}
 </section>
 
-{% block checklist %}{% endblock %}
+{% if s.estado != "rechazada" %}{% include "admin/_checklist.html" %}{% endif %}
 
 {% if s.activa %}
 <section class="tarjeta" aria-labelledby="titulo-rechazar">

@@ -5,6 +5,7 @@
 - `auditoria.actor_id` acepta nulo: eventos sin cuenta conocida (login rechazado al panel).
 - `configuracion`: valores que Luna edita (los valores por defecto viven en el código).
 - `alerta_reconocida`: alertas calculadas que Luna revisó, con nota cifrada.
+- `checklist_paso`: pasos del checklist de desembolso, con nota y datos cifrados.
 
 Revision ID: 0007
 Revises: 0006
@@ -47,9 +48,23 @@ def upgrade() -> None:
         sa.UniqueConstraint("solicitud_id", "clave", name="uq_alerta_reconocida"),
     )
     op.create_index("ix_alerta_reconocida_solicitud_id", "alerta_reconocida", ["solicitud_id"])
+    op.create_table(
+        "checklist_paso",
+        sa.Column("id", sa.Uuid(), primary_key=True),
+        sa.Column("solicitud_id", sa.Uuid(), sa.ForeignKey("solicitud.id", ondelete="RESTRICT"), nullable=False),
+        sa.Column("paso", sa.String(20), nullable=False),
+        sa.Column("marcado_por_id", sa.Uuid(), sa.ForeignKey("usuario.id", ondelete="RESTRICT"), nullable=False),
+        sa.Column("marcado_en", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("nota", sa.Text()),
+        sa.Column("datos", sa.Text()),
+        sa.UniqueConstraint("solicitud_id", "paso", name="uq_checklist_paso"),
+    )
+    op.create_index("ix_checklist_paso_solicitud_id", "checklist_paso", ["solicitud_id"])
 
 
 def downgrade() -> None:
+    op.drop_index("ix_checklist_paso_solicitud_id", table_name="checklist_paso")
+    op.drop_table("checklist_paso")
     op.drop_index("ix_alerta_reconocida_solicitud_id", table_name="alerta_reconocida")
     op.drop_table("alerta_reconocida")
     op.drop_table("configuracion")

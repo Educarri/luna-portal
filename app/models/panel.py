@@ -35,3 +35,18 @@ class AlertaReconocida(Base):
     nota: Mapped[str] = mapped_column(TextoCifrado, nullable=False)
     reconocida_por_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("usuario.id", ondelete="RESTRICT"), nullable=False)
     reconocida_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class ChecklistPaso(Base):
+    """Un paso del checklist de desembolso marcado por Luna (orden forzado, ver app/services/checklist.py)."""
+    __tablename__ = "checklist_paso"
+    __table_args__ = (UniqueConstraint("solicitud_id", "paso", name="uq_checklist_paso"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    solicitud_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("solicitud.id", ondelete="RESTRICT"), nullable=False,
+                                                    index=True)
+    paso: Mapped[str] = mapped_column(String(20), nullable=False)
+    marcado_por_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("usuario.id", ondelete="RESTRICT"), nullable=False)
+    marcado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    nota: Mapped[str | None] = mapped_column(TextoCifrado)
+    datos: Mapped[str | None] = mapped_column(TextoCifrado)  # JSON cifrado: ID de pago de MP, comprobante, etc.

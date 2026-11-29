@@ -30,7 +30,7 @@ PARAMETROS = {p.clave: p for p in (
               "Al llegar a este número en el día, el portal deja de tomar solicitudes y te avisa por mail.",
               10, 1, 1000, "solicitudes"),
     Parametro("umbral_monto_alto", "Monto alto",
-              "Desde este efectivo, hay una espera obligatoria entre aprobar y transferir.", 300000, 0, 100_000_000, "$"),
+              "Si el efectivo es mayor a este monto, hay una espera obligatoria entre aprobar y transferir.", 300000, 0, 100_000_000, "$"),
     Parametro("espera_monto_alto_horas", "Espera para montos altos",
               "Horas entre aprobar y confirmar el titular del CBU (paso 5).", 24, 0, 720, "horas"),
     Parametro("ventana_exposicion_dias", "Ventana de exposición",
