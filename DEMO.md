@@ -50,7 +50,13 @@ Hacen falta **dos cuentas de Google**: una hace de **Luna** (admin) y otra de **
 
 ## Para tener en cuenta
 
-- Todos los datos de ejemplo son inventados (`@example.com`). Para empezar de cero: borrar `portal_dev.db`,
-  `alembic upgrade head` y `app.cli demo`.
+- Todos los datos de ejemplo son inventados (`@example.com`).
+- **Para empezar de cero** (por ejemplo, antes de mostrarla otra vez), con el servidor apagado:
+  ```bash
+  .venv/Scripts/python -m app.cli demo --reiniciar
+  ```
+  Vacía la base de desarrollo (salvo las tarifas; la configuración vuelve a los valores por defecto), vuelve a cargar
+  los ejemplos y muestra un link de invitación nuevo.
+  Las cuentas de Google reales también se borran: al volver a entrar se recrean solas (el `sub` de `ADMIN_SUBS` no cambia).
 - Sin `SMTP_*` en `.env` no se manda ningún mail (el resto funciona igual).
 - Topes y reglas (espera después de un rechazo, límite diario) se cambian en `/admin/configuracion`.

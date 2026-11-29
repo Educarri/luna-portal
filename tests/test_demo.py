@@ -54,3 +54,23 @@ def test_no_se_carga_dos_veces(base):
 def test_no_corre_en_produccion(monkeypatch):
     monkeypatch.setattr(demo, "ES_PROD", True)
     assert demo.cargar() == 2
+
+
+def test_reiniciar_vacia_y_vuelve_a_cargar(base, monkeypatch):
+    from app.models import Invitacion, TarjetaTarifa, Usuario
+    monkeypatch.setattr("app.core.config.DATABASE_URL", "sqlite+pysqlite:///portal_dev.db")
+    demo.cargar()
+    base.add(Usuario(google_sub="real", email="real@example.com", nombre="Real"))
+    base.commit()
+    assert demo.reiniciar() == 0
+    assert base.scalars(select(Usuario).where(Usuario.google_sub == "real")).first() is None
+    assert len(base.scalars(select(Solicitud)).all()) == 5
+    assert len(base.scalars(select(TarjetaTarifa)).all()) == 5          # las tarifas se conservan
+    assert len(base.scalars(select(Invitacion)).all()) == 7             # 5 clientes + intrusa + prueba
+
+
+@pytest.mark.parametrize("prod,url", [(True, "sqlite+pysqlite:///x.db"), (False, "postgresql+psycopg://x")])
+def test_reiniciar_solo_en_desarrollo_y_sqlite(monkeypatch, prod, url):
+    monkeypatch.setattr(demo, "ES_PROD", prod)
+    monkeypatch.setattr("app.core.config.DATABASE_URL", url)
+    assert demo.reiniciar() == 2

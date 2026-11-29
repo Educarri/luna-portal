@@ -141,3 +141,22 @@ def cargar() -> int:
     print("Link para probar el recorrido del cliente (vence en 7 días, un solo uso):")
     print(f"  {BASE_URL}/invitacion/{token_prueba}")
     return 0
+
+
+def reiniciar() -> int:
+    """Vacía la base de DESARROLLO (todo salvo las tarifas) y vuelve a cargar los datos de demo.
+    Se borran también las cuentas reales que hayan entrado: al volver a entrar con Google se recrean solas."""
+    from app.core.config import DATABASE_URL
+    from app.db.session import Base
+    import app.models  # noqa: F401  (registra todas las tablas)
+
+    if ES_PROD or not DATABASE_URL.startswith("sqlite"):
+        print("El reinicio de la demo solo corre en desarrollo y sobre la base SQLite local.")
+        return 2
+    with SessionLocal() as db:
+        for tabla in reversed(Base.metadata.sorted_tables):  # hijas antes que padres (claves foráneas)
+            if tabla.name != "tarjeta_tarifa":
+                db.execute(tabla.delete())
+        db.commit()
+    print("Base de desarrollo vaciada (se conservaron las tarifas).")
+    return cargar()

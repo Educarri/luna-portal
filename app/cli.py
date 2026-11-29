@@ -3,6 +3,7 @@ Comandos de mantenimiento (se corren en el servidor, nunca desde la web).
 
     python -m app.cli sub <email>     → `sub` de Google de una cuenta que ya entró al portal (para ADMIN_SUBS)
     python -m app.cli demo            → datos de ejemplo para la demo local (solo en desarrollo)
+    python -m app.cli demo --reiniciar → vacía la base de desarrollo (salvo tarifas) y vuelve a cargar la demo
 """
 import sys
 
@@ -29,6 +30,9 @@ def main(argv: list[str]) -> int:
     if argv == ["demo"]:
         from app.demo import cargar
         return cargar()
+    if argv == ["demo", "--reiniciar"]:
+        from app.demo import reiniciar
+        return reiniciar()
     print(__doc__)
     return 2
 
