@@ -1,3 +1,5 @@
+from http import HTTPStatus
+
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.sessions import SessionMiddleware
@@ -46,6 +48,13 @@ TITULOS_ERROR = {
 }
 
 
+def _frase(status: int) -> str:
+    try:
+        return HTTPStatus(status).phrase
+    except ValueError:
+        return ""
+
+
 @app.exception_handler(HTTPException)
 async def error_http(request: Request, exc: HTTPException):
     """Páginas de error amables para el navegador; JSON para el resto (API)."""
@@ -57,8 +66,10 @@ async def error_http(request: Request, exc: HTTPException):
         {
             **contexto_sesion(getattr(request.state, "sesion_activa", None)),
             "titulo": TITULOS_ERROR.get(exc.status_code, "Algo salió mal"),
-            "mensaje": exc.detail if isinstance(exc.detail, str) else "",
+            # El detalle por defecto de Starlette ("Not Found", "Method Not Allowed") está en inglés: no se muestra.
+            "mensaje": exc.detail if isinstance(exc.detail, str) and exc.detail != _frase(exc.status_code) else "",
             "status": exc.status_code,
+            "login": "/admin/login" if request.url.path.startswith("/admin") else "/auth/login",
         },
         status_code=exc.status_code,
     )

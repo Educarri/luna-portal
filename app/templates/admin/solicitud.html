@@ -48,7 +48,7 @@
       {% endif %}
       {% if a.reconocida %}
       <p><small>Revisada el {{ a.reconocida.reconocida_en | fecha }}: {{ a.reconocida.nota }}</small></p>
-      {% elif a.requiere_reconocer %}
+      {% elif a.requiere_reconocer and s.activa %}
       <form class="formulario-en-linea" action="/admin/solicitudes/{{ s.id }}/alertas" method="post">
         <input type="hidden" name="csrf_token" value="{{ csrf }}">
         <input type="hidden" name="clave" value="{{ a.clave }}">

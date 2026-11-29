@@ -196,3 +196,32 @@ def test_lecturas_de_listas_quedan_auditadas(client, db, solicitud):
     client.get("/admin/invitaciones")
     vistas = [a.detalle.get("vista") for a in db.scalars(select(Auditoria).where(Auditoria.accion == "vista"))]
     assert {"intentos", "invitaciones"} <= set(vistas)
+
+
+def test_sesion_del_panel_vencida_lleva_al_login_del_panel(client, db, solicitud):
+    client.cookies.clear()
+    r = client.post(f"/admin/solicitudes/{solicitud.id}/rechazar", headers={**ORIGEN, "accept": "text/html"},
+                    data={"nota": "x"})
+    assert r.status_code == 401 and 'href="/admin/login"' in r.text
+
+
+def test_errores_sin_textos_en_ingles(client):
+    r = client.get("/no-existe", headers={"accept": "text/html"})
+    assert r.status_code == 404 and "No encontramos esa página" in r.text and "Not Found" not in r.text
+
+
+def test_solicitud_cerrada_no_ofrece_reconocer_alertas(client, db, tarifas):
+    from tests.ayudas import habilitar, rechazar_hace
+    loguear(client, sub="uno", email="uno@example.com")
+    habilitar(db, client)
+    enviar(client, db)
+    rechazar_hace(db)
+    client.cookies.clear()
+    loguear(client, sub="dos", email="dos@example.com")
+    habilitar(db, client)
+    enviar(client, db, dni="12345678", cuil="20123456786")  # mismo CBU que la rechazada: alerta ALTA en las dos
+    cerrada = db.scalars(select(Solicitud).where(Solicitud.estado == "rechazada")).one()
+    client.cookies.clear()
+    loguear_admin(client)
+    pagina = client.get(f"/admin/solicitudes/{cerrada.id}").text
+    assert "El mismo CBU/CVU se usó con otro DNI" in pagina and "Marcar como revisada" not in pagina

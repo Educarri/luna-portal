@@ -18,8 +18,8 @@
     <dt>CBU/CVU de desembolso</dt><dd>{{ s.cbu }}</dd>
     <dt>Modalidad</dt><dd>Tarjeta vía Mercado Pago</dd>
     <dt>Efectivo a entregar</dt><dd>${{ s.efectivo | pesos }}</dd>
-    <dt>Total en el QR</dt><dd>${{ s.total_tarjeta | pesos }} en {{ s.cuotas }} cuotas</dd>
-    <dt>Tarjeta</dt><dd>{{ marcas.get(s.tarjeta_marca, s.tarjeta_marca) }} ·••• {{ s.tarjeta_ultimos4 }}</dd>
+    <dt>Total en el QR</dt><dd>${{ s.total_tarjeta | pesos }} en {{ s.cuotas }} {{ "cuota" if s.cuotas == 1 else "cuotas" }}</dd>
+    <dt>Tarjeta</dt><dd>{{ marcas.get(s.tarjeta_marca, s.tarjeta_marca) }} terminada en {{ s.tarjeta_ultimos4 }}</dd>
     {# Solo las verificaciones de los pasos activos (en modo "simple" no hay pasos de cobro). #}
     {% set pago = verificaciones.get("pago", {}).get("datos") %}{% set registro = verificaciones.get("registro", {}).get("datos") %}
     <dt>Llamada confirmada</dt><dd>{{ "Sí" if verificaciones.llamada.marcado else "No" }}</dd>

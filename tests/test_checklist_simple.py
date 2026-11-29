@@ -53,3 +53,10 @@ def test_ficha_en_modo_simple(client, db, solicitud):
     r = client.get(f"/admin/solicitudes/{solicitud.id}/ficha")
     assert r.status_code == 200 and "2850590940090418135201" in r.text and "Llamada confirmada" in r.text
     assert "ID de pago de MP" not in r.text and "Titular del CBU" not in r.text
+
+
+def test_mensaje_al_aprobar_en_modo_simple(client, db, solicitud):
+    for paso in ("alertas", "bcra", "llamada"):
+        marcar(client, db, solicitud, paso)
+    r = accion(client, db, solicitud, "aprobar")
+    assert "Seguí por fuera como siempre" in r.text and "QR (paso 3)" not in r.text

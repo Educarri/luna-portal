@@ -96,8 +96,7 @@ def cargar() -> int:
         return 2
     with SessionLocal() as db:
         if db.scalars(select(Usuario).where(Usuario.google_sub.like(f"{PREFIJO}%"))).first() is not None:
-            print("Ya hay datos de demo en esta base. Para empezar de cero, borrá portal_dev.db y corré "
-                  "`alembic upgrade head` antes de este comando.")
+            print("Ya hay datos de demo en esta base. Para empezar de cero: python -m app.cli demo --reiniciar")
             return 1
         if tarifa_vigente(db, 6) is None:
             print("No hay tarifas cargadas: corré primero `alembic upgrade head`.")

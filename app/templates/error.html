@@ -5,7 +5,7 @@
   <h1>{{ titulo }}</h1>
   {% if mensaje %}<p>{{ mensaje }}</p>{% endif %}
   <p>
-    {% if status == 401 %}<a class="boton" href="/auth/login">Iniciar sesión</a>{% endif %}
+    {% if status == 401 %}<a class="boton" href="{{ login }}">Iniciar sesión</a>{% endif %}
     <a href="/">Volver al inicio</a>
   </p>
 </section>

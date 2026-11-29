@@ -184,7 +184,9 @@ def aprobar_solicitud(request: Request, solicitud_id: str, activa: SesionActiva 
         servicio_checklist.aprobar(db, activa.usuario, s)
     except AccionInvalida as exc:
         return render_detalle(request, db, activa, s, error=str(exc), status=422, vista="post")
-    return render_detalle(request, db, activa, s, mensaje="Solicitud aprobada. Seguí con el QR (paso 3).", vista="post")
+    siguiente = ("Seguí con el QR (paso 3)." if servicio_checklist.checklist_completo()
+                 else "Seguí por fuera como siempre y, al terminar, marcala como finalizada.")
+    return render_detalle(request, db, activa, s, mensaje=f"Solicitud aprobada. {siguiente}", vista="post")
 
 
 @router.post("/{solicitud_id}/finalizar", response_class=HTMLResponse)

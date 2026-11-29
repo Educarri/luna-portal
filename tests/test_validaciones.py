@@ -283,3 +283,15 @@ def test_nombre_para_comparar():
     from app.services.validaciones import nombre_para_comparar
     assert nombre_para_comparar("  D'Ángelo-PÉREZ  ") == ["d", "angelo", "perez"]
     assert nombre_para_comparar("Gonçalves") == ["goncalves"]
+
+
+@pytest.mark.parametrize("texto", ["15 2345-6789", "15-4567-8901", "1523456789"])
+def test_celular_sin_codigo_de_area_se_rechaza(texto):
+    """QA: "15 2345-6789" se guardaba como +5491523456789, un número que no existe."""
+    assert normalizar_telefono(texto) is None
+
+
+def test_datos_ficticios_del_guion_de_la_demo_son_validos():
+    datos, errores = validar_formulario({**FORM_OK, "dni": "32111222", "cuil": "20-32111222-7",
+                                         "cbu": "1430001700000099988874", "telefono": "11 4000-9999"}, HOY)
+    assert errores == {}

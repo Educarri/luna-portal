@@ -138,6 +138,9 @@ def normalizar_telefono(texto: str) -> str | None:
             if d[largo_area:largo_area + 2] == "15":
                 d = d[:largo_area] + d[largo_area + 2:]
                 break
+    # Ningún código de área empieza con 15: "15 2345-6789" es un celular sin código de área.
+    if d.startswith("15"):
+        return None
     return f"+549{d}" if re.fullmatch(r"[1-9][0-9]{9}", d) else None
 
 
