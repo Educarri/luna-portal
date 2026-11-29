@@ -42,3 +42,12 @@ class TextoCifrado(TypeDecorator):
 
     def process_result_value(self, value, dialect):
         return None if value is None else descifrar(value)
+
+
+_SEPARADOR = chr(31)  # separador de unidades: no aparece en ningún campo validado
+
+
+def mac_integridad(dominio: str, campos: list[str]) -> str:
+    """HMAC de una fila completa (con su id): copiar un campo con su índice ciego desde otra fila no lo engaña."""
+    contenido = _SEPARADOR.join([f"integridad:{dominio}:v1", *campos])
+    return hmac.new(_hmac_clave, contenido.encode(), hashlib.sha256).hexdigest()

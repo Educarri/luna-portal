@@ -5,7 +5,7 @@ import uuid
 from dataclasses import dataclass
 from datetime import datetime, time, timedelta
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -21,6 +21,7 @@ from app.services.tarifas import hoy_argentina
 from app.services.configuracion import valor as config
 from app.services.intentos import registrar_intento
 from app.services.invitaciones import invitacion_de
+from app.services.revision import calcular_integridad
 from app.services.validaciones import DatosSolicitud, limpiar_user_agent, nombres_coinciden
 
 
@@ -123,13 +124,16 @@ def crear_solicitud(
     # Reglas de /admin/configuracion. Van después del tope (que no depende del DNI) y responden con el mismo
     # mensaje genérico que F4: no se le dice al cliente cuál fue el motivo.
     espera = config(db, "espera_tras_rechazo_dias")
+    referencia = {"solicitud_existente_id": existente.id if existente else None}
+    desde = ahora() - timedelta(days=espera)
     if espera and db.scalars(select(Solicitud.id).where(
-            Solicitud.estado == "rechazada", Solicitud.actualizada_en >= ahora() - timedelta(days=espera),
+            Solicitud.estado == "rechazada",
+            or_(Solicitud.cerrada_en >= desde, and_(Solicitud.cerrada_en.is_(None), Solicitud.actualizada_en >= desde)),
             or_(Solicitud.dni_hmac == dni_h, Solicitud.usuario_id == usuario.id)).limit(1)).first() is not None:
-        registrar_intento(db, usuario, "espera_tras_rechazo", evidencia.ip, efectivo=sim.efectivo, **hmacs)
+        registrar_intento(db, usuario, "espera_tras_rechazo", evidencia.ip, efectivo=sim.efectivo, **referencia, **hmacs)
         raise SolicitudRechazada(MENSAJE_GENERICO)
     if solicitudes_de_hoy(db) >= config(db, "limite_diario_solicitudes"):
-        registrar_intento(db, usuario, "limite_diario", evidencia.ip, efectivo=sim.efectivo, **hmacs)
+        registrar_intento(db, usuario, "limite_diario", evidencia.ip, efectivo=sim.efectivo, **referencia, **hmacs)
         raise SolicitudRechazada(MENSAJE_GENERICO)
 
     if existente is not None:
@@ -140,6 +144,7 @@ def crear_solicitud(
 
     momento = ahora()
     solicitud = Solicitud(
+        id=uuid.uuid4(),  # hace falta antes del INSERT: entra en el MAC de integridad
         usuario_id=usuario.id,
         estado="enviada",
         creada_en=momento,
@@ -173,6 +178,7 @@ def crear_solicitud(
         user_agent=limpiar_user_agent(evidencia.user_agent),
         alertas=calcular_alertas(db, usuario, datos, invitacion_de(db, usuario), dni_h, cuil_h, cbu_h, tel_h),
     )
+    solicitud.integridad_mac = calcular_integridad(solicitud)
     db.add(solicitud)
     try:
         db.commit()

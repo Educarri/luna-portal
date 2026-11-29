@@ -50,3 +50,5 @@ class ChecklistPaso(Base):
     marcado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     nota: Mapped[str | None] = mapped_column(TextoCifrado)
     datos: Mapped[str | None] = mapped_column(TextoCifrado)  # JSON cifrado: ID de pago de MP, comprobante, etc.
+    # Índice ciego del ID de pago de MP (paso 6): el mismo pago no puede justificar dos desembolsos.
+    unico_hmac: Mapped[str | None] = mapped_column(String(64), unique=True)

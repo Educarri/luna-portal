@@ -23,11 +23,11 @@ DATOS = {
 }
 
 
-def crear(client, db, efectivo="100000", tope="300000", sub="cliente"):
+def crear(client, db, efectivo="100000", tope="300000", sub="cliente", **cambios):
     client.cookies.clear()
     loguear(client, sub=sub, email=f"{sub}@example.com")
     habilitar(db, client, tope=tope)
-    enviar(client, db, efectivo=efectivo)
+    enviar(client, db, efectivo=efectivo, **cambios)
     client.cookies.clear()
     loguear_admin(client)
     return db.scalars(select(Solicitud).order_by(Solicitud.creada_en.desc())).first()
@@ -183,7 +183,7 @@ def test_monto_alto_tiene_espera_antes_del_titular(client, db, tarifas):
     marcar(client, db, s, "pago")
     r = marcar(client, db, s, "titular")
     assert r.status_code == 422 and "espera obligatoria" in r.text
-    s.aprobada_en = ahora() - timedelta(hours=25)
+    s.espera_desembolso_hasta = ahora() - timedelta(minutes=1)  # pasaron las 24 h
     db.commit()
     assert marcar(client, db, s, "titular").status_code == 200
 
@@ -211,3 +211,63 @@ def test_datos_alterados_frenan_el_checklist(client, db, solicitud):
     r = marcar(client, db, solicitud, "qr")
     assert r.status_code == 409 and "No transfieras dinero" in r.text
     assert db.scalars(select(ChecklistPaso).where(ChecklistPaso.paso == "qr")).first() is None
+
+
+
+# ── Ajustes de la revisión del paso 3 ─────────────────────────────────────
+def test_alerta_nueva_despues_de_aprobar_frena_la_transferencia(client, db, tarifas):
+    """Fraude A1: entre aprobar y transferir pueden pasar días; una alerta nueva frena el paso 5, no solo el cierre."""
+    s = crear(client, db, sub="primera")
+    hasta_aprobar(client, db, s)
+    marcar(client, db, s, "qr")
+    marcar(client, db, s, "pago")
+    crear(client, db, sub="segunda")  # otra cuenta intenta con el mismo DNI: alerta ALTA nueva
+    r = marcar(client, db, s, "titular")
+    assert r.status_code == 422 and "Quedan alertas sin revisar" in r.text
+
+
+def test_alerta_nueva_tras_el_paso_4_exige_confirmar_fondos(client, db, tarifas):
+    from app.services import checklist as servicio
+    s = crear(client, db, sub="primera")
+    hasta_aprobar(client, db, s)
+    marcar(client, db, s, "qr")
+    # Simula un cliente que ya fue cliente: el paso 4 se marcó sin fondos liberados.
+    import json
+    from app.models import ChecklistPaso
+    from app.services.sesiones import ahora as ahora_
+    db.add(ChecklistPaso(solicitud_id=s.id, paso="pago", marcado_por_id=s.usuario_id, marcado_en=ahora_(),
+                         datos=json.dumps({"acreditado_en": "2026-01-01T00:00", "fondos_liberados": False})))
+    db.commit()
+    assert servicio.falta_confirmar_fondos(db, s)  # cliente nuevo: hay que confirmar los fondos
+    r = marcar(client, db, s, "titular")
+    assert r.status_code == 422 and "fondos ya liberados" in r.text
+    assert marcar(client, db, s, "titular", fondos_liberados="si").status_code == 200
+
+
+def test_el_mismo_id_de_pago_no_sirve_para_dos_solicitudes(client, db, tarifas):
+    primera = crear(client, db, sub="a")
+    hasta_aprobar(client, db, primera)
+    for paso in ("qr", "pago", "titular", "registro"):
+        assert marcar(client, db, primera, paso).status_code == 200, paso
+    segunda = crear(client, db, sub="b", dni="12345678", cuil="20123456786", cbu="0170099220000067797370",
+                    telefono="11 5555-6666")
+    assert segunda.id != primera.id
+    hasta_aprobar(client, db, segunda)
+    for paso in ("qr", "pago", "titular"):
+        assert marcar(client, db, segunda, paso).status_code == 200, paso
+    r = marcar(client, db, segunda, "registro")  # mismo ID de pago de MP que la primera
+    assert r.status_code == 422 and "ya está registrado en otra solicitud" in r.text
+
+
+def test_la_espera_se_fija_al_aprobar(client, db, tarifas):
+    from app.services import configuracion
+    from tests.ayudas import admin_de_prueba
+    s = crear(client, db, efectivo="400000", tope="500000")
+    hasta_aprobar(client, db, s)
+    db.refresh(s)
+    hasta = s.espera_desembolso_hasta
+    assert hasta is not None
+    configuracion.guardar(db, admin_de_prueba(db), {**{c: str(p.defecto) for c, p in configuracion.PARAMETROS.items()},
+                                                    "espera_monto_alto_horas": "0"})
+    db.refresh(s)
+    assert s.espera_desembolso_hasta == hasta  # bajar la espera no acorta la que ya corre

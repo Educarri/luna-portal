@@ -24,6 +24,9 @@
           {% if exige_fondos %}<small>Cliente nuevo o con alertas: es obligatorio esperar la liberación.</small>{% endif %}</div>
         {% elif p.clave == "titular" %}
         <div class="campo"><label><input type="checkbox" name="coincide" value="si" required> El titular y el CUIT del destino coinciden con el CUIL {{ s.cuil }}</label></div>
+        {% if falta_fondos %}
+        <div class="campo"><label><input type="checkbox" name="fondos_liberados" value="si" required> Aparecieron alertas después del paso 4: confirmo que los fondos ya están liberados</label></div>
+        {% endif %}
         {% elif p.clave == "registro" %}
         <div class="campo"><label for="mp_pago_id">ID de pago de Mercado Pago</label>
           <input id="mp_pago_id" name="mp_pago_id" inputmode="numeric" maxlength="20" required></div>

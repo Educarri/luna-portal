@@ -110,12 +110,25 @@ def calcular(db: Session, s: Solicitud) -> list[Alerta]:
     intentos = db.scalars(select(IntentoRechazado).where(or_(
         IntentoRechazado.solicitud_existente_id == s.id,
         and_(IntentoRechazado.dni_hmac == s.dni_hmac, IntentoRechazado.usuario_id != s.usuario_id),
+        and_(IntentoRechazado.usuario_id == s.usuario_id, IntentoRechazado.dni_hmac != s.dni_hmac),
         and_(IntentoRechazado.cbu_hmac == s.cbu_hmac, IntentoRechazado.dni_hmac != s.dni_hmac),
+        and_(IntentoRechazado.telefono_hmac == s.telefono_hmac, IntentoRechazado.dni_hmac != s.dni_hmac),
     )))
     for i in intentos:
-        if i.solicitud_existente_id == s.id or i.motivo == "cuil_con_solicitud_activa":
+        # Un intento rechazado pesa lo mismo que la coincidencia equivalente entre solicitudes.
+        if i.solicitud_existente_id == s.id or (
+                i.motivo == "cuil_con_solicitud_activa" and i.dni_hmac == s.dni_hmac and i.usuario_id != s.usuario_id):
             agregar("intento_dni_con_solicitud_activa", "ALTA",
                     "Otra cuenta intentó pedir con el DNI/CUIL de esta solicitud. Llamá a la titular.", sufijo=i.id)
+        elif i.usuario_id == s.usuario_id and i.dni_hmac and i.dni_hmac != s.dni_hmac:
+            agregar("cuenta_varios_dni", "ALTA", "La misma cuenta intentó pedir con otro DNI (intento rechazado).",
+                    sufijo=f"intento-{i.id}")
+        elif i.cbu_hmac == s.cbu_hmac and i.dni_hmac and i.dni_hmac != s.dni_hmac:
+            agregar("cbu_otro_dni", "ALTA", "El mismo CBU/CVU se intentó usar con otro DNI (intento rechazado).",
+                    sufijo=f"intento-{i.id}")
+        elif i.telefono_hmac == s.telefono_hmac and i.dni_hmac and i.dni_hmac != s.dni_hmac:
+            agregar("telefono_otro_dni", "MEDIA", "El mismo teléfono se intentó usar con otro DNI (intento rechazado).",
+                    sufijo=f"intento-{i.id}")
         else:
             agregar("intento_relacionado", "MEDIA",
                     f"Intento rechazado con datos de esta persona: {MOTIVOS_INTENTO.get(i.motivo, i.motivo)}.",
@@ -148,7 +161,8 @@ def calcular(db: Session, s: Solicitud) -> list[Alerta]:
         if suma > tope:
             agregar("exposicion_acumulada", "MEDIA",
                     f"Con esta solicitud, la persona suma ${formatear_pesos(suma)} entre lo activo y lo finalizado "
-                    f"en la ventana: supera el tope de ${formatear_pesos(tope)}.", sufijo="")
+                    f"en la ventana: supera el tope de ${formatear_pesos(tope)}.",
+                    sufijo=f"{int(suma // tope)}x")  # si sigue creciendo, es otra alerta para revisar
 
     if s.cbu.startswith("000") and not ya_fue_cliente:
         agregar("cvu_billetera", "BAJA", "CVU de billetera virtual en un cliente nuevo.", sufijo="")
@@ -175,7 +189,7 @@ def _alertas_de_recomendacion(db: Session, inv: Invitacion, agregar) -> None:
         if abs(_aware(i.creada_en) - _aware(inv.creada_en)) <= ventana]
     if len(hermanas) >= 3:
         agregar("recomendaciones_rapidas", "MEDIA",
-                f"Quien lo recomendó trajo {len(hermanas)} invitaciones en 30 días.", sufijo="")
+                f"Quien lo recomendó trajo {len(hermanas)} invitaciones en 30 días.", sufijo=str(len(hermanas)))
 
 
 def pendientes(alertas: list[Alerta]) -> list[Alerta]:

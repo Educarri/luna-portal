@@ -43,6 +43,7 @@ from app.services.invitaciones import (
     validar_datos_invitacion,
 )
 from app.services import configuracion, tarifas_admin
+from app.services.auditoria import auditar
 from app.services.sesiones import SesionActiva
 from app.services.tarifas import hoy_argentina
 from app.services.simulador import formatear_pesos
@@ -106,6 +107,8 @@ def _filas_invitaciones(db: Session) -> list[dict]:
 
 
 def _render_invitaciones(request, db, activa, valores=None, errores=None, creada=None, mensaje=None, status=200):
+    auditar(db, activa.usuario, "vista", vista="invitaciones")  # nombres, emails y notas en pantalla
+    db.commit()
     link = f"{BASE_URL}/invitacion/{creada[1]}" if creada else None
     return templates.TemplateResponse(
         request,
@@ -202,6 +205,8 @@ def intentos(request: Request, motivo: str = "", activa: SesionActiva | None = D
         consulta = consulta.where(IntentoRechazado.motivo == motivo)
     filas = list(db.scalars(consulta))
     usuarios = {u.id: u for u in db.scalars(select(Usuario).where(Usuario.id.in_({f.usuario_id for f in filas})))}
+    auditar(db, activa.usuario, "vista", vista="intentos", motivo=motivo or None)
+    db.commit()
     return templates.TemplateResponse(request, "admin/intentos.html", {
         **contexto_sesion(activa), "filas": filas, "usuarios": usuarios, "motivos": MOTIVOS_INTENTO,
         "motivo": motivo if motivo in MOTIVOS_INTENTO else ""})
@@ -219,6 +224,8 @@ def recomendados(request: Request, usuario_id: str, activa: SesionActiva | None 
     raiz = db.scalars(select(Invitacion).where(Invitacion.usuario_id == uid)).first()
     if raiz is None:
         raise HTTPException(status_code=404, detail="No encontramos esa cuenta.")
+    auditar(db, activa.usuario, "vista", "usuario", uid, vista="recomendados")
+    db.commit()
     return templates.TemplateResponse(request, "admin/recomendados.html", {
         **contexto_sesion(activa), "raiz": raiz, "arbol": arbol_recomendados(db, uid)})
 

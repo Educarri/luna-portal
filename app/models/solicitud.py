@@ -76,6 +76,10 @@ class Solicitud(Base):
     cuil_hmac: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
     cbu_hmac: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
     telefono_hmac: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    # S6: HMAC de la fila (id, identidad, CBU, teléfono y montos). Ver app/services/revision.py.
+    integridad_mac: Mapped[str | None] = mapped_column(String(64))
+    # Paso 9: hasta cuándo hay que esperar para confirmar el titular (se fija al aprobar).
+    espera_desembolso_hasta: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     # ── Tarjeta: nunca el número completo ──────────────────────────────────
     tarjeta_marca: Mapped[str] = mapped_column(String(20), nullable=False)

@@ -5,7 +5,9 @@
 - `auditoria.actor_id` acepta nulo: eventos sin cuenta conocida (login rechazado al panel).
 - `configuracion`: valores que Luna edita (los valores por defecto viven en el código).
 - `alerta_reconocida`: alertas calculadas que Luna revisó, con nota cifrada.
-- `checklist_paso`: pasos del checklist de desembolso, con nota y datos cifrados.
+- `checklist_paso`: pasos del checklist de desembolso, con nota y datos cifrados; `unico_hmac` (ID de pago de MP).
+- `solicitud.integridad_mac` (S6, HMAC de la fila) y `espera_desembolso_hasta` (paso 9, se fija al aprobar).
+  Backfill del MAC de las filas existentes; las notas de revisión que hubiera en claro se cifran.
 
 Revision ID: 0007
 Revises: 0006
@@ -26,6 +28,8 @@ def upgrade() -> None:
         batch.add_column(sa.Column("aprobada_en", sa.DateTime(timezone=True)))
         batch.add_column(sa.Column("cerrada_en", sa.DateTime(timezone=True)))
         batch.add_column(sa.Column("tope_al_enviar", sa.Numeric(12, 2)))
+        batch.add_column(sa.Column("integridad_mac", sa.String(64)))
+        batch.add_column(sa.Column("espera_desembolso_hasta", sa.DateTime(timezone=True)))
     with op.batch_alter_table("auditoria") as batch:
         batch.alter_column("actor_id", existing_type=sa.Uuid(), nullable=True)
 
@@ -57,9 +61,39 @@ def upgrade() -> None:
         sa.Column("marcado_en", sa.DateTime(timezone=True), nullable=False),
         sa.Column("nota", sa.Text()),
         sa.Column("datos", sa.Text()),
+        sa.Column("unico_hmac", sa.String(64), unique=True),
         sa.UniqueConstraint("solicitud_id", "paso", name="uq_checklist_paso"),
     )
     op.create_index("ix_checklist_paso_solicitud_id", "checklist_paso", ["solicitud_id"])
+    _backfill_solicitudes()
+
+
+def _backfill_solicitudes() -> None:
+    """MAC de integridad de las filas existentes y cifrado de notas de revisión que estuvieran en claro.
+    Lee solo las columnas que existen en esta revisión (no el modelo actual, que puede tener más)."""
+    from types import SimpleNamespace
+
+    from cryptography.fernet import InvalidToken
+
+    from app.core.cifrado import cifrar, descifrar
+    from app.services.revision import calcular_integridad
+
+    cifradas = ("dni", "cuil", "cbu", "telefono", "nombre", "apellido", "fecha_nacimiento", "localidad")
+    planas = ("id", "usuario_id", "efectivo", "total_tarjeta", "cuotas", "comision_mp", "margen", "tarjeta_marca",
+              "tarjeta_ultimos4", "tope_al_enviar", "nota_revision")
+    tabla = sa.table("solicitud", *[sa.column(c) for c in (*cifradas, *planas)], sa.column("integridad_mac"))
+    bind = op.get_bind()
+    for fila in bind.execute(sa.select(*[tabla.c[c] for c in (*cifradas, *planas)])).all():
+        cambios = {}
+        if fila.nota_revision is not None:
+            try:
+                descifrar(fila.nota_revision)
+            except InvalidToken:
+                cambios["nota_revision"] = cifrar(fila.nota_revision)
+        datos = {c: descifrar(getattr(fila, c)) for c in cifradas}
+        datos.update({c: getattr(fila, c) for c in planas})
+        cambios["integridad_mac"] = calcular_integridad(SimpleNamespace(**datos))
+        bind.execute(tabla.update().where(tabla.c.id == fila.id).values(**cambios))
 
 
 def downgrade() -> None:

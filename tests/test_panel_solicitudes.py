@@ -51,9 +51,9 @@ def test_detalle_muestra_todo_y_queda_auditado(client, db, solicitud):
         assert dato in r.text
     assert "Invitación para" in r.text and "Ana María Pérez" in r.text
     db.refresh(solicitud)
-    assert solicitud.estado == "en_revision" and solicitud.revision_iniciada_en is not None
+    assert solicitud.estado == "enviada"  # un GET no cambia el estado
     client.get(f"/admin/solicitudes/{solicitud.id}")
-    assert acciones(db).count("solicitud_vista") == 2 and acciones(db).count("solicitud_en_revision") == 1
+    assert acciones(db).count("solicitud_vista") == 2 and "solicitud_en_revision" not in acciones(db)
     vista = db.scalars(select(Auditoria).where(Auditoria.accion == "solicitud_vista")).first()
     assert vista.objeto_id == str(solicitud.id) and vista.detalle == {"vista": "detalle"}
 
@@ -134,3 +134,65 @@ def test_login_rechazado_al_panel_queda_auditado_sin_datos(client, db):
     registro = db.scalars(select(Auditoria)).one()
     assert registro.accion == "admin_login_rechazado" and registro.actor_id is None
     assert registro.detalle == {"motivo": "fuera_de_allowlist"}
+
+
+
+# ── Ajustes de la revisión del paso 3 ─────────────────────────────────────
+def test_la_primera_accion_pasa_a_en_revision(client, db, solicitud):
+    client.post(f"/admin/solicitudes/{solicitud.id}/checklist/alertas", headers=ORIGEN,
+                data={"csrf_token": csrf_actual(db, client)})
+    db.refresh(solicitud)
+    assert solicitud.estado == "en_revision" and acciones(db).count("solicitud_en_revision") == 1
+
+
+def test_cbu_copiado_de_otra_fila_con_su_indice_falla_cerrado(client, db, tarifas):
+    """Seguridad: copiar el par (cbu, cbu_hmac) de una solicitud del atacante a la de la víctima no pasa S6."""
+    from tests.ayudas import habilitar
+    loguear(client, sub="victima", email="v@example.com")
+    habilitar(db, client)
+    enviar(client, db)
+    victima = db.scalars(select(Solicitud)).one()
+    client.cookies.clear()
+    loguear(client, sub="atacante", email="x@example.com")
+    habilitar(db, client)
+    enviar(client, db, dni="12345678", cuil="20123456786", cbu="0170099220000067797370", telefono="11 5555-6666")
+    atacante = db.scalars(select(Solicitud).where(Solicitud.id != victima.id)).one()
+    db.execute(text("UPDATE solicitud SET cbu = :c, cbu_hmac = :h WHERE id = :id"),
+               {"c": db.execute(text("SELECT cbu FROM solicitud WHERE id = :id"), {"id": atacante.id.hex}).scalar_one(),
+                "h": atacante.cbu_hmac, "id": victima.id.hex})
+    db.commit()
+    db.expire_all()
+    client.cookies.clear()
+    loguear_admin(client)
+    r = client.get(f"/admin/solicitudes/{victima.id}", headers={"accept": "text/html"})
+    assert r.status_code == 409 and "0170099220000067797370" not in r.text
+    registro = db.scalars(select(Auditoria).where(Auditoria.accion == "integridad_fallida")).one()
+    assert registro.detalle["campos"] == ["fila"]
+
+
+@pytest.mark.parametrize("columna,valor", [("efectivo", "900000"), ("total_tarjeta", "1"), ("cuotas", "12")])
+def test_montos_alterados_fallan_cerrado(client, db, solicitud, columna, valor):
+    db.execute(text(f"UPDATE solicitud SET {columna} = :v"), {"v": valor})
+    db.commit()
+    db.expire_all()
+    assert client.get(f"/admin/solicitudes/{solicitud.id}", headers={"accept": "text/html"}).status_code == 409
+
+
+@pytest.mark.parametrize("accion,datos", [("alertas", {"clave": "x", "nota": "y"}), ("rechazar", {"nota": "Adulterada"})])
+def test_las_pantallas_de_los_post_tambien_pasan_por_s6(client, db, solicitud, accion, datos):
+    db.execute(text("UPDATE solicitud SET cbu = :v"), {"v": cifrar("0000003100000000000001")})
+    db.commit()
+    db.expire_all()
+    r = client.post(f"/admin/solicitudes/{solicitud.id}/{accion}", headers=ORIGEN,
+                    data={**datos, "csrf_token": csrf_actual(db, client)})
+    assert r.status_code == 409 and "0000003100000000000001" not in r.text
+    if accion == "rechazar":  # rechazar una solicitud adulterada se puede (y corresponde)
+        db.refresh(solicitud)
+        assert solicitud.estado == "rechazada"
+
+
+def test_lecturas_de_listas_quedan_auditadas(client, db, solicitud):
+    client.get("/admin/intentos")
+    client.get("/admin/invitaciones")
+    vistas = [a.detalle.get("vista") for a in db.scalars(select(Auditoria).where(Auditoria.accion == "vista"))]
+    assert {"intentos", "invitaciones"} <= set(vistas)

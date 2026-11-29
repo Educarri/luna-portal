@@ -18,6 +18,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.core.cifrado import indice_ciego
 from app.core.config import ZONA_HORARIA
 from app.models.panel import ChecklistPaso
 from app.models.solicitud import Solicitud
@@ -74,11 +75,26 @@ def exige_fondos_liberados(db: Session, s: Solicitud) -> bool:
     return not ya_fue_cliente(db, s) or any(a.severidad != "INFO" for a in calcular(db, s))
 
 
-def espera_hasta(db: Session, s: Solicitud) -> datetime | None:
-    """Paso 9: hora desde la que se puede confirmar el titular (paso 5) en montos altos; None si no aplica."""
-    if s.aprobada_en is None or s.efectivo <= umbral_monto_alto(db):  # monto alto = MÁS que el umbral
+def calcular_espera(db: Session, s: Solicitud, aprobada_en: datetime) -> datetime | None:
+    if s.efectivo <= umbral_monto_alto(db):  # monto alto = MÁS que el umbral
         return None
-    return _aware(s.aprobada_en) + timedelta(hours=config(db, "espera_monto_alto_horas"))
+    return aprobada_en + timedelta(hours=config(db, "espera_monto_alto_horas"))
+
+
+def espera_hasta(db: Session, s: Solicitud) -> datetime | None:
+    """Paso 9: hora desde la que se puede confirmar el titular (paso 5). Se fija al aprobar: cambiar después la
+    configuración no acorta una espera que ya estaba corriendo."""
+    if s.espera_desembolso_hasta is not None:
+        return _aware(s.espera_desembolso_hasta)
+    return None
+
+
+def falta_confirmar_fondos(db: Session, s: Solicitud) -> bool:
+    """El paso 4 se marcó sin fondos liberados y ahora corresponde exigirlos (aparecieron alertas)."""
+    pago = marcados(db, s).get("pago")
+    if pago is None or not exige_fondos_liberados(db, s):
+        return False
+    return not json.loads(pago.datos or "{}").get("fondos_liberados")
 
 
 def bloqueo(db: Session, s: Solicitud, paso: Paso, hechos: dict[str, ChecklistPaso]) -> str | None:
@@ -92,8 +108,9 @@ def bloqueo(db: Session, s: Solicitud, paso: Paso, hechos: dict[str, ChecklistPa
     anteriores = PASOS[:PASOS.index(paso)]
     if faltan := [p.numero for p in anteriores if p.clave not in hechos]:
         return f"Antes hay que marcar el paso {faltan[0]}."
-    if paso.clave == "alertas" and pendientes(calcular(db, s)):
-        return "Quedan alertas sin revisar."
+    if paso.clave in ("alertas", "pago", "titular") and pendientes(calcular(db, s)):
+        # Una alerta que aparece entre aprobar y transferir frena la transferencia, no solo el cierre.
+        return "Quedan alertas sin revisar: revisalas antes de seguir."
     if paso.clave == "titular" and (hasta := espera_hasta(db, s)) is not None and ahora() < hasta:
         return f"Monto alto: espera obligatoria hasta el {hasta.astimezone(ZONA_HORARIA):%d/%m/%Y a las %H:%M}."
     return None
@@ -137,6 +154,11 @@ def marcar(db: Session, admin: Usuario, s: Solicitud, clave: str, form: dict[str
                                  "Mercado Pago. Esperá la liberación.")
     if paso.clave == "titular" and form.get("coincide") != "si":
         raise AccionInvalida("Si el titular o el CUIT no coinciden con el CUIL, no se transfiere: rechazá la solicitud.")
+    if paso.clave == "titular" and falta_confirmar_fondos(db, s) and form.get("fondos_liberados") != "si":
+        raise AccionInvalida("Después del paso 4 aparecieron alertas: transferí solo con los fondos ya liberados "
+                             "por Mercado Pago y confirmalo.")
+    if paso.clave == "titular" and falta_confirmar_fondos(db, s):
+        datos["fondos_liberados"] = True
     if paso.clave == "registro":
         pago_mp = (form.get("mp_pago_id") or "").strip()
         comprobante = (form.get("comprobante") or "").strip()
@@ -145,8 +167,12 @@ def marcar(db: Session, admin: Usuario, s: Solicitud, clave: str, form: dict[str
         if not _RE_COMPROBANTE.fullmatch(comprobante):
             raise AccionInvalida("El número de comprobante o de operación de la transferencia (letras, números o guiones).")
         datos.update(mp_pago_id=pago_mp, comprobante=comprobante)
+        if db.scalars(select(ChecklistPaso.id).where(
+                ChecklistPaso.unico_hmac == indice_ciego("mp_pago", pago_mp))).first() is not None:
+            raise AccionInvalida("Ese ID de pago de Mercado Pago ya está registrado en otra solicitud.")
     db.add(ChecklistPaso(solicitud_id=s.id, paso=paso.clave, marcado_por_id=admin.id, marcado_en=ahora(),
-                         nota=nota or None, datos=json.dumps(datos) if datos else None))
+                         nota=nota or None, datos=json.dumps(datos) if datos else None,
+                         unico_hmac=indice_ciego("mp_pago", datos["mp_pago_id"]) if paso.clave == "registro" else None))
     auditar(db, admin, "checklist_paso", "solicitud", s.id, paso=paso.clave)
     try:
         db.commit()
@@ -170,6 +196,7 @@ def aprobar(db: Session, admin: Usuario, s: Solicitud) -> None:
         raise AccionInvalida("Apareció una alerta nueva: revisala antes de aprobar.")
     momento = ahora()
     s.estado, s.aprobada_en, s.actualizada_en = "aprobada", momento, momento
+    s.espera_desembolso_hasta = calcular_espera(db, s, momento)
     auditar(db, admin, "solicitud_aprobada", "solicitud", s.id)
     db.commit()
 

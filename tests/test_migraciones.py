@@ -81,9 +81,10 @@ def insertar_solicitud_0003(con, cuil: str, dni_como_lo_guardaba: str, estado: s
             declaracion_titular, terminos_version, terminos_aceptados_en, ip_origen, user_agent, alertas)
         VALUES (:id, :usuario_id, :estado, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, 'tarjeta_mp', 100000, 6,
             125509, 0.044, 0.15, '2026-11-26', :nombre, :apellido, :dni, :cuil, :fecha_nacimiento,
-            :telefono, :localidad, :cbu, :dni_hmac, 'c', 't', 'visa', '1234',
+            :telefono, :localidad, :cbu, :dni_hmac, :cbu_hmac, :telefono_hmac, 'visa', '1234',
             :declaracion, 'v1', CURRENT_TIMESTAMP, :ip_origen, 'ua', '[]')
-    """), {"id": solicitud_id.hex, "usuario_id": usuario_id.hex, "estado": estado, "declaracion": True,
+    """), {"id": solicitud_id.hex, "usuario_id": usuario_id.hex, "estado": estado, "declaracion": True, "cbu_hmac": indice_ciego("cbu", cbu),
+           "telefono_hmac": indice_ciego("telefono", "+5491123456789"),
            "dni_hmac": dni_hmac or indice_ciego("dni", dni_como_lo_guardaba), **cifrado})
     con.commit()
     return solicitud_id
@@ -215,3 +216,21 @@ def test_indices_parciales_siguen_parciales_en_head(conexion):
     indices = sql_indices(conexion)
     for nombre in ("uq_solicitud_activa_dni", "uq_solicitud_activa_cuil", "uq_solicitud_activa_usuario"):
         assert "WHERE" in indices[nombre].upper(), nombre
+
+
+def test_0007_firma_las_filas_existentes_y_cifra_notas_en_claro(conexion):
+    from sqlalchemy.orm import Session
+
+    from app.models import Solicitud
+    from app.services.revision import campos_sin_integridad
+    migrar(conexion, "upgrade", "0003")
+    sid = insertar_solicitud_0003(conexion, cuil="20012345675", dni_como_lo_guardaba="1234567", estado="rechazada")
+    migrar(conexion, "upgrade", "0006")
+    conexion.execute(text("UPDATE solicitud SET nota_revision = 'nota vieja en claro'"))
+    conexion.commit()
+    migrar(conexion, "upgrade", "0007")
+    nota = conexion.execute(text("SELECT nota_revision FROM solicitud")).scalar_one()
+    assert nota.startswith("gAAAAA") and descifrar(nota) == "nota vieja en claro"
+    with Session(bind=conexion) as sesion:
+        s = sesion.get(Solicitud, sid)
+        assert s.integridad_mac and campos_sin_integridad(s) == []

@@ -279,3 +279,50 @@ def test_arbol_de_recomendados(client, db, tarifas):
     assert r.status_code == 200
     assert r.text.index("Hija Pérez") < r.text.index("Nieta Pérez")
     assert "hija@example.com" in r.text and "invitación pendiente" in r.text
+
+
+
+# ── Ajustes de la revisión del paso 3 ─────────────────────────────────────
+def test_intento_de_la_misma_cuenta_con_otro_dni_es_cuenta_varios_dni(client, db, tarifas):
+    """Fraude A2: la cuenta prueba con un DNI ajeno (rechazado por tope) y después pide con el suyo."""
+    como(client, db, "a")
+    enviar(client, db, efectivo="900000", **OTRA_PERSONA)  # rechazado por tope: queda el intento
+    enviar(client, db)
+    assert tipos(db, ultima(db))["cuenta_varios_dni"] == "ALTA"
+
+
+def test_intento_con_el_mismo_cbu_y_otro_dni_es_alta(client, db, tarifas):
+    como(client, db, "a")
+    enviar(client, db)
+    como(client, db, "b")
+    enviar(client, db, efectivo="900000", **OTRA_PERSONA)  # mismo CBU, otro DNI, rechazado por tope
+    assert tipos(db, db.scalars(select(Solicitud)).one())["cbu_otro_dni"] == "ALTA"
+
+
+def test_intento_por_espera_sobre_un_dni_activo_sigue_siendo_alta(client, db, tarifas):
+    """Fraude A3: aunque el atacante esté en espera tras un rechazo, la titular recibe la alerta ALTA."""
+    como(client, db, "titular")
+    enviar(client, db)
+    titular = ultima(db)
+    como(client, db, "atacante")
+    enviar(client, db, **OTRA_PERSONA)
+    rechazar_hace(db, dias=1, solicitud=ultima(db))
+    enviar(client, db)  # con el DNI de la titular: rechazado por la espera
+    assert tipos(db, titular)["intento_dni_con_solicitud_activa"] == "ALTA"
+
+
+def test_recomendaciones_rapidas_cambia_de_clave_si_crece(client, db, tarifas):
+    from tests.test_invitaciones import entrar_desde_link
+    _, token_r = nueva_invitacion(db, nombre="Rita")
+    entrar_desde_link(client, token_r, sub="rita", email="rita@example.com", db=db)
+    rita = usuario_de_la_sesion(db, client)
+    for nombre in ("Uno", "Dos"):
+        nueva_invitacion(db, nombre=nombre, recomendado="", recomendado_por_usuario_id=rita.id)
+    _, token = nueva_invitacion(db, recomendado="", recomendado_por_usuario_id=rita.id)
+    client.cookies.clear()
+    entrar_desde_link(client, token, sub="recomendada", email="r@example.com", db=db)
+    enviar(client, db)
+    antes = next(a.clave for a in servicio.calcular(db, ultima(db)) if a.tipo == "recomendaciones_rapidas")
+    nueva_invitacion(db, nombre="Cuatro", recomendado="", recomendado_por_usuario_id=rita.id)
+    despues = next(a.clave for a in servicio.calcular(db, ultima(db)) if a.tipo == "recomendaciones_rapidas")
+    assert antes != despues

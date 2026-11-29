@@ -17,8 +17,15 @@ from app.services.alertas import ReconocimientoInvalido, calcular, entidad_cbu, 
 from app.services.auditoria import auditar
 from app.services import checklist as servicio_checklist
 from app.services.invitaciones import invitacion_de
-from app.services.revision import AccionInvalida, campos_sin_integridad, cantidades_por_estado, listar, rechazar, \
-    registrar_lectura
+from app.services.revision import (
+    AccionInvalida,
+    campos_sin_integridad,
+    cantidades_por_estado,
+    iniciar_revision,
+    listar,
+    rechazar,
+    registrar_lectura,
+)
 from app.services.sesiones import SesionActiva
 from app.services.validaciones import MARCAS_TARJETA
 
@@ -48,8 +55,13 @@ def _integridad_o_409(request: Request, db: Session, activa: SesionActiva, s: So
 
 
 def render_detalle(request: Request, db: Session, activa: SesionActiva, s: Solicitud, mensaje: str | None = None,
-                   error: str | None = None, status: int = 200):
+                   error: str | None = None, status: int = 200, vista: str = "detalle"):
+    """Toda pantalla con los datos completos pasa por acá: verifica la integridad (S6) y audita la lectura."""
+    if (falla := _integridad_o_409(request, db, activa, s)) is not None:
+        return falla
     alertas = calcular(db, s)
+    registrar_lectura(db, activa.usuario, s, vista=vista,
+                      relacionadas=sorted({a.relacionada_id for a in alertas if a.nombres and a.relacionada_id}))
     return templates.TemplateResponse(
         request,
         "admin/solicitud.html",
@@ -61,6 +73,7 @@ def render_detalle(request: Request, db: Session, activa: SesionActiva, s: Solic
             "checklist": servicio_checklist.estado(db, s),
             "espera": servicio_checklist.espera_hasta(db, s),
             "exige_fondos": servicio_checklist.exige_fondos_liberados(db, s),
+            "falta_fondos": servicio_checklist.falta_confirmar_fondos(db, s),
             "entidad": entidad_cbu(s.cbu),
             "invitacion": invitacion_de(db, s.usuario),
             "marcas": MARCAS_TARJETA,
@@ -92,9 +105,6 @@ def detalle(request: Request, solicitud_id: str, activa: SesionActiva | None = D
     if (ir := admin_o_login(activa)) is not None:
         return ir
     s = _solicitud_o_404(db, solicitud_id)
-    if (falla := _integridad_o_409(request, db, activa, s)) is not None:
-        return falla
-    registrar_lectura(db, activa.usuario, s)
     return render_detalle(request, db, activa, s)
 
 
@@ -121,22 +131,27 @@ async def rechazar_solicitud(request: Request, solicitud_id: str, activa: Sesion
     s = _solicitud_o_404(db, solicitud_id)
     form = await request.form()
     try:
+        # Se puede rechazar aunque los datos no pasen la integridad (es lo que corresponde); la pantalla de
+        # después igual pasa por S6 y no muestra datos adulterados.
         rechazar(db, activa.usuario, s, str(form.get("nota", ""))[:1200])
     except AccionInvalida as exc:
-        return render_detalle(request, db, activa, s, error=str(exc), status=422)
-    return render_detalle(request, db, activa, s, mensaje="Solicitud rechazada.")
+        return render_detalle(request, db, activa, s, error=str(exc), status=422, vista="post")
+    return render_detalle(request, db, activa, s, mensaje="Solicitud rechazada.", vista="post")
 
 
 @router.post("/{solicitud_id}/alertas", response_class=HTMLResponse)
 async def reconocer_alerta(request: Request, solicitud_id: str, activa: SesionActiva = Depends(verificar_csrf_admin),
                            db: Session = Depends(get_db)):
     s = _solicitud_o_404(db, solicitud_id)
+    if (falla := _integridad_o_409(request, db, activa, s)) is not None:
+        return falla
+    iniciar_revision(db, activa.usuario, s)
     form = await request.form()
     try:
         alerta = reconocer(db, activa.usuario, s, str(form.get("clave", "")), str(form.get("nota", ""))[:600])
     except ReconocimientoInvalido as exc:
-        return render_detalle(request, db, activa, s, error=str(exc), status=422)
-    return render_detalle(request, db, activa, s, mensaje=f"Alerta {alerta.severidad} reconocida.")
+        return render_detalle(request, db, activa, s, error=str(exc), status=422, vista="post")
+    return render_detalle(request, db, activa, s, mensaje=f"Alerta {alerta.severidad} reconocida.", vista="post")
 
 
 @router.post("/{solicitud_id}/checklist/{paso}", response_class=HTMLResponse)
@@ -145,14 +160,15 @@ async def marcar_paso(request: Request, solicitud_id: str, paso: str,
     s = _solicitud_o_404(db, solicitud_id)
     if (falla := _integridad_o_409(request, db, activa, s)) is not None:
         return falla
+    iniciar_revision(db, activa.usuario, s)
     form = await request.form()
     valores = {c: str(form.get(c, ""))[:600] for c in
                ("nota", "acreditado_en", "fondos_liberados", "coincide", "mp_pago_id", "comprobante")}
     try:
         marcado = servicio_checklist.marcar(db, activa.usuario, s, paso[:20], valores)
     except AccionInvalida as exc:
-        return render_detalle(request, db, activa, s, error=str(exc), status=422)
-    return render_detalle(request, db, activa, s, mensaje=f"Paso {marcado.numero} marcado.")
+        return render_detalle(request, db, activa, s, error=str(exc), status=422, vista="post")
+    return render_detalle(request, db, activa, s, mensaje=f"Paso {marcado.numero} marcado.", vista="post")
 
 
 @router.post("/{solicitud_id}/aprobar", response_class=HTMLResponse)
@@ -164,8 +180,8 @@ def aprobar_solicitud(request: Request, solicitud_id: str, activa: SesionActiva 
     try:
         servicio_checklist.aprobar(db, activa.usuario, s)
     except AccionInvalida as exc:
-        return render_detalle(request, db, activa, s, error=str(exc), status=422)
-    return render_detalle(request, db, activa, s, mensaje="Solicitud aprobada. Seguí con el QR (paso 3).")
+        return render_detalle(request, db, activa, s, error=str(exc), status=422, vista="post")
+    return render_detalle(request, db, activa, s, mensaje="Solicitud aprobada. Seguí con el QR (paso 3).", vista="post")
 
 
 @router.post("/{solicitud_id}/finalizar", response_class=HTMLResponse)
@@ -177,5 +193,5 @@ def finalizar_solicitud(request: Request, solicitud_id: str, activa: SesionActiv
     try:
         servicio_checklist.finalizar(db, activa.usuario, s)
     except AccionInvalida as exc:
-        return render_detalle(request, db, activa, s, error=str(exc), status=422)
-    return render_detalle(request, db, activa, s, mensaje="Solicitud finalizada. ✦")
+        return render_detalle(request, db, activa, s, error=str(exc), status=422, vista="post")
+    return render_detalle(request, db, activa, s, mensaje="Solicitud finalizada. ✦", vista="post")
