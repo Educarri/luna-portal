@@ -58,6 +58,16 @@ ADMIN_AUTH_MAX_EDAD = timedelta(hours=12)
 SESION_ADMIN_INACTIVIDAD = timedelta(minutes=30)
 SESION_ADMIN_ABSOLUTA = timedelta(hours=4)
 
+# ── Mail de avisos a Luna (SMTP genérico) ─────────────────────────────────
+# Los avisos llevan solo un ID o una cantidad, nunca datos personales. Sin SMTP_HOST no se manda nada.
+SMTP_HOST = os.getenv("SMTP_HOST", "")
+SMTP_PUERTO = int(os.getenv("SMTP_PUERTO", "587"))
+SMTP_SSL = os.getenv("SMTP_SSL", "no").lower() in {"si", "sí", "true", "1"}  # puerto 465; si no, STARTTLS
+SMTP_USUARIO = os.getenv("SMTP_USUARIO", "")
+SMTP_CLAVE = os.getenv("SMTP_CLAVE", "")
+SMTP_REMITENTE = os.getenv("SMTP_REMITENTE", SMTP_USUARIO)
+MAIL_AVISOS_PARA = os.getenv("MAIL_AVISOS_PARA", "")
+
 # ── Invitaciones (piloto cerrado) ─────────────────────────────────────────
 INVITACION_VIGENCIA = timedelta(days=7)
 

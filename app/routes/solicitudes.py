@@ -5,7 +5,7 @@ import re
 from decimal import Decimal
 from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlalchemy.orm import Session
 
@@ -24,9 +24,12 @@ from app.services.solicitudes import (
     mensaje_tope,
     solicitud_activa_del_usuario,
     solicitud_del_usuario,
+    solicitudes_de_hoy,
     solicitudes_del_usuario,
 )
+from app.services.configuracion import valor as config
 from app.services.intentos import registrar_intento
+from app.services.mail import aviso_limite_diario, aviso_solicitud_nueva
 from app.services.invitaciones import esta_habilitado
 from app.services.tarifas import hoy_argentina, tarifa_vigente
 from app.services.validaciones import MARCAS_TARJETA, validar_formulario
@@ -114,6 +117,7 @@ def nueva(
 )
 async def enviar(
     request: Request,
+    avisos: BackgroundTasks,
     activa: SesionActiva = Depends(verificar_csrf),
     db: Session = Depends(get_db),
 ):
@@ -135,12 +139,16 @@ async def enviar(
         return _render_form(request, activa, sim, valores, errores,
                             error_general="Revisá los datos marcados.", status=422)
     try:
-        crear_solicitud(
+        nueva = crear_solicitud(
             db, activa.usuario, datos, sim, tarifa,
             Evidencia(ip=ip_cliente(request), user_agent=request.headers.get("user-agent", "")),
         )
     except SolicitudRechazada as exc:
         return _render_form(request, activa, sim, valores, error_general=str(exc), status=409)
+    # Avisos a Luna en segundo plano (solo el ID o la cantidad, nunca datos personales).
+    avisos.add_task(aviso_solicitud_nueva, nueva.id)
+    if (hoy := solicitudes_de_hoy(db)) == config(db, "limite_diario_solicitudes"):
+        avisos.add_task(aviso_limite_diario, hoy)
     return RedirectResponse("/mis-solicitudes?aviso=enviada", status_code=303)
 
 
