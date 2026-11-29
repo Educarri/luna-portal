@@ -11,7 +11,7 @@
     <dt>Apellido</dt><dd>{{ s.apellido }}</dd>
     <dt>DNI</dt><dd>{{ s.dni }}</dd>
     <dt>CUIL</dt><dd>{{ s.cuil }}</dd>
-    <dt>Fecha de nacimiento</dt><dd>{{ s.fecha_nacimiento }}</dd>
+    <dt>Fecha de nacimiento</dt><dd>{{ s.fecha_nacimiento | fecha_iso }}</dd>
     <dt>Email</dt><dd>{{ s.usuario.email }}</dd>
     <dt>Teléfono</dt><dd>{{ s.telefono }}</dd>
     <dt>Localidad</dt><dd>{{ s.localidad }}</dd>

@@ -91,6 +91,8 @@ def lista(request: Request, estado: str = "activas", activa: SesionActiva | None
     if (ir := admin_o_login(activa)) is not None:
         return ir
     estado = estado if estado in ESTADOS or estado in ("activas", "todas") else "activas"
+    auditar(db, activa.usuario, "vista", vista="solicitudes", estado=estado)  # la lista muestra nombres
+    db.commit()
     return templates.TemplateResponse(request, "admin/solicitudes.html", {
         **contexto_sesion(activa),
         "solicitudes": listar(db, None if estado == "todas" else estado),

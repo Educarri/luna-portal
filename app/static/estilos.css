@@ -236,6 +236,6 @@ p.error.alerta { border-left-color: var(--error); }
 .severidad-alta .severidad { background: var(--error); color: var(--superficie); }
 .arbol { list-style: none; margin: 0.25rem 0 0.25rem 0.75rem; padding-left: 0.75rem; border-left: 2px solid var(--borde); }
 .arbol li { margin: 0.4rem 0; }
-.checklist { padding-left: 1.25rem; display: flex; flex-direction: column; gap: 10px; }
+.checklist { list-style: none; padding-left: 0; display: flex; flex-direction: column; gap: 10px; }  /* el número va en el texto (1, 1b, 2…) */
 .checklist li.hecho { color: var(--texto-suave); }
-.checklist li.accion-estado { list-style: none; margin-left: -1.25rem; }
+.checklist li.accion-estado { margin-left: 0; }

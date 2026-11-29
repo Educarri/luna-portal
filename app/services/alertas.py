@@ -56,6 +56,7 @@ class Alerta:
     detalle: str
     relacionada_id: uuid.UUID | None = None
     nombres: tuple[str, str] | None = None   # para mostrar uno al lado del otro
+    contra: str = "En la otra solicitud"     # cómo se llama el segundo nombre
     reconocida: AlertaReconocida | None = field(default=None)
 
     @property
@@ -70,11 +71,12 @@ def _nombre(s) -> str:
 def calcular(db: Session, s: Solicitud) -> list[Alerta]:
     alertas: dict[str, Alerta] = {}
 
-    def agregar(tipo, severidad, detalle, relacionada=None, sufijo=None, nombres=None):
+    def agregar(tipo, severidad, detalle, relacionada=None, sufijo=None, nombres=None, contra="En la otra solicitud"):
         clave = f"{tipo}:{sufijo or (relacionada.id if relacionada is not None else '')}"
         if clave not in alertas:
             alertas[clave] = Alerta(clave, tipo, severidad, detalle,
-                                    relacionada.id if isinstance(relacionada, Solicitud) else None, nombres)
+                                    relacionada.id if isinstance(relacionada, Solicitud) else None, nombres,
+                                    contra)
 
     otras = list(db.scalars(select(Solicitud).where(Solicitud.id != s.id, or_(
         Solicitud.dni_hmac == s.dni_hmac, Solicitud.cbu_hmac == s.cbu_hmac,
@@ -142,7 +144,7 @@ def calcular(db: Session, s: Solicitud) -> list[Alerta]:
             agregar("nombre_distinto_invitacion", "MEDIA" if resultado == "distinto" else "INFO",
                     "El nombre no coincide con el de la invitación." if resultado == "distinto"
                     else "El nombre coincide solo en parte con el de la invitación.",
-                    sufijo="", nombres=(_nombre(s), _nombre(inv)))
+                    sufijo="", nombres=(_nombre(s), _nombre(inv)), contra="En la invitación")
         for i in db.scalars(select(IntentoRechazado).where(
                 IntentoRechazado.invitacion_id == inv.id, IntentoRechazado.motivo == "invitacion_reuso")):
             agregar("invitacion_disputada", "ALTA",

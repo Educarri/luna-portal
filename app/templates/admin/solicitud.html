@@ -21,7 +21,7 @@
     {% if invitacion %}<dt>Invitación para</dt><dd>{{ invitacion.nombre }} {{ invitacion.apellido }}</dd>{% endif %}
     <dt>DNI</dt><dd>{{ s.dni }}</dd>
     <dt>CUIL</dt><dd>{{ s.cuil }}</dd>
-    <dt>Nacimiento</dt><dd>{{ s.fecha_nacimiento }}</dd>
+    <dt>Nacimiento</dt><dd>{{ s.fecha_nacimiento | fecha_iso }}</dd>
     <dt>Celular</dt><dd>{{ s.telefono }}</dd>
     <dt>Localidad</dt><dd>{{ s.localidad }}</dd>
     <dt>CBU/CVU</dt><dd>{{ s.cbu }} <small>({{ entidad }})</small></dd>
@@ -44,7 +44,7 @@
       <p><span class="estado severidad">{{ a.severidad }}</span> <strong>{{ a.detalle }}</strong>
         {% if a.relacionada_id %}<a href="/admin/solicitudes/{{ a.relacionada_id }}">Ver la otra solicitud</a>{% endif %}</p>
       {% if a.nombres %}
-      <dl class="datos"><dt>En esta solicitud</dt><dd>{{ a.nombres[0] }}</dd><dt>En la otra</dt><dd>{{ a.nombres[1] }}</dd></dl>
+      <dl class="datos"><dt>En esta solicitud</dt><dd>{{ a.nombres[0] }}</dd><dt>{{ a.contra }}</dt><dd>{{ a.nombres[1] }}</dd></dl>
       {% endif %}
       {% if a.reconocida %}
       <p><small>Revisada el {{ a.reconocida.reconocida_en | fecha }}: {{ a.reconocida.nota }}</small></p>

@@ -28,6 +28,18 @@ def _enmascarar(valor) -> str:
 templates.env.filters["enmascarar"] = _enmascarar
 
 
+def _fecha_iso(texto: str) -> str:
+    """"1985-06-15" → "15/06/1985" (fechas guardadas como texto ISO, por ejemplo la de nacimiento)."""
+    try:
+        anio, mes, dia = str(texto).split("-")
+        return f"{dia}/{mes}/{anio}"
+    except ValueError:
+        return str(texto)
+
+
+templates.env.filters["fecha_iso"] = _fecha_iso
+
+
 def contexto_sesion(activa) -> dict:
     """Lo que base.html necesita para el encabezado: usuario logueado y token CSRF."""
     if activa is None:

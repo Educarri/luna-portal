@@ -18,7 +18,8 @@
   <li class="tarjeta solicitud-item">
     <a href="/admin/solicitudes/{{ s.id }}">
       <span class="estado estado-{{ s.estado }}">{{ s.estado_texto }}</span>
-      <strong>${{ s.efectivo | pesos }}</strong> · {{ s.cuotas }} {{ "cuota" if s.cuotas == 1 else "cuotas" }} · QR ${{ s.total_tarjeta | pesos }}
+      <strong>{{ s.nombre }} {{ s.apellido }}</strong>
+      <span>${{ s.efectivo | pesos }} en efectivo · {{ s.cuotas }} {{ "cuota" if s.cuotas == 1 else "cuotas" }} · QR ${{ s.total_tarjeta | pesos }}</span>
       <small>Enviada el {{ s.creada_en | fecha }} · ID {{ s.id }}</small>
     </a>
   </li>
