@@ -1,10 +1,10 @@
-{% extends "base.html" %}
+{% extends "admin/base_admin.html" %}
 {% block titulo %}Recomendados — Panel de Luna{% endblock %}
 {% block contenido %}
-<p><a href="/admin/invitaciones">← Invitaciones</a></p>
+<a class="p-volver" href="/admin/invitaciones"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>Invitaciones</a>
 <h1>Recomendados por {{ raiz.nombre }} {{ raiz.apellido }}</h1>
-<p class="aviso">Todo lo que entró por esta persona, directa o indirectamente. Si una rama tiene rechazos o cuentas deshabilitadas, revisá el resto con más cuidado.</p>
-<section class="tarjeta">
+<p class="aviso-regla">Todo lo que entró por esta persona, directa o indirectamente. Si una rama tiene rechazos o cuentas deshabilitadas, revisá el resto con más cuidado.</p>
+<section class="caja">
   {% if arbol %}{% with nodos=arbol %}{% include "admin/_rama.html" %}{% endwith %}{% else %}<p>No recomendó a nadie todavía.</p>{% endif %}
 </section>
 {% endblock %}

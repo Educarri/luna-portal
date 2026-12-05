@@ -47,4 +47,18 @@ def contexto_sesion(activa) -> dict:
     return {"usuario": activa.usuario, "csrf": activa.sesion.csrf_token, "es_admin": activa.sesion.es_admin}
 
 
+def contexto_admin(activa, db, seccion: str) -> dict:
+    """Lo que admin/base_admin.html necesita: lo de contexto_sesion más la sección activa del menú y su contador."""
+    from app.services.bandeja import pendientes_de_revisar  # import tardío: evita ciclos con los servicios
+
+    return {**contexto_sesion(activa), "seccion": seccion, "nav_pendientes": pendientes_de_revisar(db)}
+
+
+def _hace(dt: datetime) -> str:
+    from app.services.bandeja import hace
+
+    return hace(dt)
+
+
+templates.env.filters["hace"] = _hace
 templates.env.filters["porcentaje"] = lambda fraccion: f"{fraccion * 100:.2f}".replace(".", ",") + " %"

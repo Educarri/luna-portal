@@ -1,10 +1,9 @@
-{% extends "base.html" %}
+{% extends "admin/base_admin.html" %}
 {% block titulo %}Solicitudes — Panel de Luna{% endblock %}
 {% block contenido %}
-<p><a href="/admin">← Panel</a></p>
-<h1>Solicitudes</h1>
+<div class="p-encabezado"><h1>Solicitudes</h1></div>
 
-<nav class="filtros" aria-label="Filtrar por estado">
+<nav class="pildoras" aria-label="Filtrar por estado">
   <a href="/admin/solicitudes?estado=activas"{% if estado == "activas" %} aria-current="page"{% endif %}>Activas</a>
   {% for clave, texto in estados.items() %}
   <a href="/admin/solicitudes?estado={{ clave }}"{% if estado == clave %} aria-current="page"{% endif %}>{{ texto }} ({{ cantidades.get(clave, 0) }})</a>
@@ -12,20 +11,5 @@
   <a href="/admin/solicitudes?estado=todas"{% if estado == "todas" %} aria-current="page"{% endif %}>Todas</a>
 </nav>
 
-{% if solicitudes %}
-<ul class="lista-solicitudes">
-  {% for s in solicitudes %}
-  <li class="tarjeta solicitud-item">
-    <a href="/admin/solicitudes/{{ s.id }}">
-      <span class="estado estado-{{ s.estado }}">{{ s.estado_texto }}</span>
-      <strong>{{ s.nombre }} {{ s.apellido }}</strong>
-      <span>${{ s.efectivo | pesos }} en efectivo · {{ s.cuotas }} {{ "cuota" if s.cuotas == 1 else "cuotas" }} · QR ${{ s.total_tarjeta | pesos }}</span>
-      <small>Enviada el {{ s.creada_en | fecha }} · ID {{ s.id }}</small>
-    </a>
-  </li>
-  {% endfor %}
-</ul>
-{% else %}
-<p class="tarjeta">No hay solicitudes en este estado.</p>
-{% endif %}
+{% include "admin/_tabla_solicitudes.html" %}
 {% endblock %}

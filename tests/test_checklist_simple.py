@@ -21,7 +21,7 @@ def solicitud(client, db, tarifas):
 def test_solo_los_pasos_antes_de_aprobar(client, db, solicitud):
     assert [p.clave for p in checklist.pasos_activos()] == ["alertas", "bcra", "llamada"]
     pagina = client.get(f"/admin/solicitudes/{solicitud.id}").text
-    assert "Checklist antes de aprobar" in pagina
+    assert ">Antes de aprobar<" in pagina
     for oculto in ("Generé el QR", "ACREDITADO", "ID de pago de Mercado Pago"):
         assert oculto not in pagina
     assert len(checklist.PASOS) == 7  # los pasos 3 a 6 siguen definidos

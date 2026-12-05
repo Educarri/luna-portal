@@ -9,12 +9,13 @@ from fastapi.responses import HTMLResponse
 from sqlalchemy.orm import Session
 
 from app.core.deps import sesion_opcional, verificar_csrf_admin
-from app.core.templates import contexto_sesion, templates
+from app.core.templates import contexto_admin, templates
 from app.db.session import get_db
 from app.models.solicitud import ESTADOS, Solicitud
 from app.routes.admin import admin_o_login
 from app.services.alertas import ReconocimientoInvalido, calcular, entidad_cbu, pendientes, reconocer
 from app.services.auditoria import auditar
+from app.services import bandeja
 from app.services import checklist as servicio_checklist
 from app.services.invitaciones import invitacion_de
 from app.services.revision import (
@@ -51,7 +52,7 @@ def _integridad_o_409(request: Request, db: Session, activa: SesionActiva, s: So
     auditar(db, activa.usuario, "integridad_fallida", "solicitud", s.id, campos=malos)
     db.commit()
     return templates.TemplateResponse(
-        request, "admin/integridad_fallida.html", {**contexto_sesion(activa), "s": s}, status_code=409)
+        request, "admin/integridad_fallida.html", {**contexto_admin(activa, db, "solicitudes"), "s": s}, status_code=409)
 
 
 def render_detalle(request: Request, db: Session, activa: SesionActiva, s: Solicitud, mensaje: str | None = None,
@@ -66,8 +67,9 @@ def render_detalle(request: Request, db: Session, activa: SesionActiva, s: Solic
         request,
         "admin/solicitud.html",
         {
-            **contexto_sesion(activa),
+            **contexto_admin(activa, db, "solicitudes"),
             "s": s,
+            "proximo": bandeja.proximo_paso(db, s, pendientes(alertas)),
             "alertas": alertas,
             "pendientes": pendientes(alertas),
             "checklist": servicio_checklist.estado(db, s),
@@ -94,8 +96,8 @@ def lista(request: Request, estado: str = "activas", activa: SesionActiva | None
     auditar(db, activa.usuario, "vista", vista="solicitudes", estado=estado)  # la lista muestra nombres
     db.commit()
     return templates.TemplateResponse(request, "admin/solicitudes.html", {
-        **contexto_sesion(activa),
-        "solicitudes": listar(db, None if estado == "todas" else estado),
+        **contexto_admin(activa, db, "solicitudes"),
+        "filas": bandeja.filas(db, listar(db, None if estado == "todas" else estado)),
         "estado": estado,
         "estados": ESTADOS,
         "cantidades": cantidades_por_estado(db),
@@ -124,7 +126,7 @@ def ficha(request: Request, solicitud_id: str, activa: SesionActiva | None = Dep
         return falla
     registrar_lectura(db, activa.usuario, s, vista="ficha")
     return templates.TemplateResponse(request, "admin/ficha.html", {
-        **contexto_sesion(activa), "s": s, "marcas": MARCAS_TARJETA, "invitacion": invitacion_de(db, s.usuario),
+        **contexto_admin(activa, db, "solicitudes"), "s": s, "marcas": MARCAS_TARJETA, "invitacion": invitacion_de(db, s.usuario),
         "verificaciones": {i["paso"].clave: i for i in servicio_checklist.estado(db, s)}})
 
 

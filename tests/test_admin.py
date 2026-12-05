@@ -58,8 +58,11 @@ def test_admin_entra_al_panel_y_queda_auditado(client, db):
 
     panel = client.get("/admin")
     assert panel.status_code == 200 and "Panel de Luna" in panel.text
-    registro = db.scalars(select(Auditoria)).one()
-    assert registro.accion == "admin_login" and registro.actor_id == sesion.usuario_id
+    registro = db.scalars(select(Auditoria).where(Auditoria.accion == "admin_login")).one()
+    assert registro.actor_id == sesion.usuario_id
+    # El inicio muestra la bandeja con nombres: la vista queda auditada (Ley 25.326).
+    vista = db.scalars(select(Auditoria).where(Auditoria.accion == "vista")).one()
+    assert vista.actor_id == sesion.usuario_id
 
 
 def test_cuenta_fuera_de_la_allowlist_no_entra_ni_deja_rastro(client, db):
@@ -158,7 +161,8 @@ def test_sesion_de_cliente_mantiene_sus_tiempos(client, db):
 
 def test_encabezado_del_admin_muestra_el_panel(client):
     loguear_admin(client)
-    assert 'href="/admin">Panel' in client.get("/admin").text
+    pagina = client.get("/admin").text
+    assert 'href="/admin" class="p-marca"' in pagina and "Panel de Luna" in pagina
 
 
 def test_logout_del_admin(client, db):

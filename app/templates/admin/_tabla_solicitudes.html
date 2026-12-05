@@ -1,0 +1,32 @@
+{# Lista de solicitudes: tarjetas en celular, tabla en PC. Espera `filas` (bandeja.FilaBandeja). #}
+{% if filas %}
+<ul class="lista tabla t-solicitudes">
+  <li class="fila cabecera" aria-hidden="true">
+    <span>Cliente</span><span class="der">Efectivo</span><span>Cuotas</span><span>Alertas</span><span>Estado</span><span>Próximo paso</span><span>Hace</span>
+  </li>
+  {% for f in filas %}
+  {% set s = f.s %}{% set al = f.resumen_alertas %}
+  <li>
+    <a class="fila" href="/admin/solicitudes/{{ s.id }}">
+      {# Celular #}
+      <span class="fila-arriba col-movil"><span class="fila-nombre">{{ s.nombre }} {{ s.apellido }}</span><span class="fila-monto">${{ s.efectivo | pesos }}</span></span>
+      <span class="chips col-movil">
+        {% if al %}<span class="chip {{ al[1] }}">{{ al[0] }}</span>{% endif %}
+        <span class="chip {{ s.estado }}">{{ s.estado_texto }}</span>
+      </span>
+      <span class="fila-pie col-movil">{% if f.proximo %}Próximo: <strong>{{ f.proximo }}</strong> · {% endif %}{{ s.cuotas }} {{ "cuota" if s.cuotas == 1 else "cuotas" }} · hace {{ s.creada_en | hace }}</span>
+      {# PC #}
+      <span class="col-desk"><span class="fila-nombre">{{ s.nombre }} {{ s.apellido }}</span><br><small>ID {{ s.id | string | truncate(8, True, "") }} · QR ${{ s.total_tarjeta | pesos }}</small></span>
+      <span class="col-desk der fila-monto">${{ s.efectivo | pesos }}</span>
+      <span class="col-desk">{{ s.cuotas }}</span>
+      <span class="col-desk">{% if al %}<span class="chip {{ al[1] }}">{{ al[0] }}</span>{% else %}<span class="suave">—</span>{% endif %}</span>
+      <span class="col-desk"><span class="chip {{ s.estado }}">{{ s.estado_texto }}</span></span>
+      <span class="col-desk suave">{{ f.proximo or "—" }}</span>
+      <span class="col-desk suave">{{ s.creada_en | hace }}</span>
+    </a>
+  </li>
+  {% endfor %}
+</ul>
+{% else %}
+<p class="caja vacio">{{ vacio | default("No hay solicitudes en este estado.") }}</p>
+{% endif %}

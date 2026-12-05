@@ -1,98 +1,119 @@
-{% extends "base.html" %}
+{% extends "admin/base_admin.html" %}
 {% block titulo %}Invitaciones — Panel de Luna{% endblock %}
 {% block scripts %}<script src="/static/admin.js" defer></script>{% endblock %}
 {% block contenido %}
-<p><a href="/admin">← Panel</a></p>
-<h1>Invitaciones</h1>
+<div class="p-encabezado"><h1>Invitaciones</h1></div>
 
-{% if mensaje %}<p class="{{ 'exito' if not errores else 'error alerta' }}" role="status">{{ mensaje }}</p>{% endif %}
+{% if mensaje %}<p class="mensaje {{ 'ok' if not errores else 'error' }}" role="status">{{ mensaje }}</p>{% endif %}
 
-{% if link %}
-<section class="tarjeta" aria-labelledby="titulo-link">
-  <h2 id="titulo-link">Link para {{ creada.nombre }} {{ creada.apellido }}</h2>
-  <p class="aviso"><strong>Copialo ahora:</strong> por seguridad no se vuelve a mostrar. Es de un solo uso y vence en 7 días.
-    No recargues esta página: se generaría otro link.</p>
-  <div class="campo">
-    <label for="link-invitacion">Link</label>
-    <input id="link-invitacion" type="text" value="{{ link }}" readonly>
+<div class="dos-columnas formulario-al-costado">
+  <aside aria-label="Invitar cliente">
+    {% if link %}
+    <section class="caja destacada" aria-labelledby="titulo-link">
+      <h2 id="titulo-link">Link para {{ creada.nombre }} {{ creada.apellido }}</h2>
+      <p class="aviso-regla"><strong>Copialo ahora:</strong> por seguridad no se vuelve a mostrar. Es de un solo uso y vence en 7 días.
+        No recargues esta página: se generaría otro link.</p>
+      <div class="campo">
+        <label for="link-invitacion">Link</label>
+        <input id="link-invitacion" type="text" value="{{ link }}" readonly>
+      </div>
+      <div class="botones">
+        <a class="btn btn-wa" href="{{ whatsapp }}" target="_blank" rel="noopener noreferrer">Abrir WhatsApp</a>
+        <button type="button" class="btn btn-borde" data-copiar="link-invitacion">Copiar link</button>
+      </div>
+      <small>El mensaje de WhatsApp no lleva datos personales: elegí vos el contacto.</small>
+    </section>
+    {% endif %}
+
+    <section class="caja" id="invitar" aria-labelledby="titulo-invitar">
+      <h2 id="titulo-invitar">Invitar cliente</h2>
+      <form class="formulario" action="/admin/invitaciones" method="post" novalidate>
+        <input type="hidden" name="csrf_token" value="{{ csrf }}">
+        <div class="campos-2">
+          {% with campo="nombre", etiqueta="Nombre (como en el DNI)", extra={"maxlength": "80", "required": "required", "autocomplete": "off"} %}{% include "_campo.html" %}{% endwith %}
+          {% with campo="apellido", etiqueta="Apellido (como en el DNI)", extra={"maxlength": "80", "required": "required", "autocomplete": "off"} %}{% include "_campo.html" %}{% endwith %}
+        </div>
+        {% with campo="recomendado_por_texto", etiqueta="¿Quién lo recomienda?", extra={"maxlength": "120"}, ayuda="Texto libre, o elegí un cliente abajo." %}{% include "_campo.html" %}{% endwith %}
+        <div class="campo{% if errores.get('recomendado_por_usuario_id') %} con-error{% endif %}">
+          <label for="recomendado_por_usuario_id">Cliente que lo recomienda (opcional)</label>
+          <select id="recomendado_por_usuario_id" name="recomendado_por_usuario_id">
+            <option value="">— Ninguno —</option>
+            {% for cliente, inv in clientes %}
+            <option value="{{ cliente.id }}"{% if valores.get('recomendado_por_usuario_id') == cliente.id|string %} selected{% endif %}>{{ inv.nombre }} {{ inv.apellido }} ({{ cliente.email }})</option>
+            {% endfor %}
+          </select>
+          {% if errores.get('recomendado_por_usuario_id') %}<small class="error">{{ errores['recomendado_por_usuario_id'] }}</small>{% endif %}
+        </div>
+        {% with campo="tope", etiqueta="Tope de efectivo ($)", extra={"inputmode": "numeric", "maxlength": "12", "required": "required"}, ayuda="Máximo que puede pedir esta cuenta. Lo podés cambiar cuando quieras." %}{% include "_campo.html" %}{% endwith %}
+        {% with campo="nota", etiqueta="Nota (opcional)", extra={"maxlength": "500"} %}{% include "_campo.html" %}{% endwith %}
+        <button type="submit" class="btn btn-oro">Generar link</button>
+      </form>
+    </section>
+  </aside>
+
+  <div class="principal">
+    <section aria-labelledby="titulo-lista" class="caja-titulo"><h2 id="titulo-lista">Invitaciones enviadas</h2>
+      <span class="suave">{{ filas | length }}</span></section>
+    {% if filas %}
+    <ul class="lista">
+      {% for f in filas %}
+      {% set inv = f.inv %}
+      <li class="fila{% if f.reusos or f.deshabilitada %} peligro{% endif %}">
+        <div class="fila-arriba">
+          <span class="fila-nombre">{{ inv.nombre }} {{ inv.apellido }}</span>
+          <span class="chip {{ f.estado }}">{{ {"pendiente": "Pendiente", "usada": "Usada", "revocada": "Revocada", "vencida": "Vencida"}[f.estado] }}</span>
+        </div>
+        {% if f.reusos %}<p class="campo"><span class="error">⚠ Alguien intentó usar este link desde otra cuenta ({{ f.reusos }} {{ "vez" if f.reusos == 1 else "veces" }}).</span></p>{% endif %}
+        {% if f.deshabilitada %}<p class="campo"><span class="error">Cuenta deshabilitada</span> <small>el {{ inv.usuario.deshabilitada_en | fecha }}: {{ inv.usuario.nota_deshabilitacion }}</small></p>{% endif %}
+        <p class="fila-pie">
+          {% if not f.deshabilitada %}Tope <strong>${{ f.tope | pesos }}</strong> · {% endif %}creada el {{ inv.creada_en | fecha }}{% if f.estado == "pendiente" %} · vence el {{ inv.vence_en | fecha }}{% endif %}{% if inv.usada_en %} · usada el {{ inv.usada_en | fecha }} por {{ inv.usuario.email }}{% endif %}
+        </p>
+        {% if inv.recomendado_por_texto or f.cadena %}
+        <p class="fila-pie">Recomendado por:
+          {% if inv.recomendado_por_texto %}{{ inv.recomendado_por_texto }}{% endif %}
+          {% for anterior in f.cadena %}{% if loop.first and inv.recomendado_por_texto %} · {% endif %}{{ " ← " if not loop.first }}{{ anterior.nombre }} {{ anterior.apellido }}{% endfor %}
+        </p>
+        {% endif %}
+        {% if f.recomendados %}<p class="fila-pie">Recomendó a {{ f.recomendados }} {{ "persona" if f.recomendados == 1 else "personas" }}. <a href="/admin/recomendados/{{ inv.usuario_id }}">Ver a quiénes</a></p>{% endif %}
+        {% if inv.nota %}<p class="fila-pie">Nota: {{ inv.nota }}</p>{% endif %}
+
+        {% if f.estado in ("pendiente", "usada") %}
+        <details class="desplegable">
+          <summary>Gestionar</summary>
+          <div class="formulario">
+            <form class="formulario" action="/admin/invitaciones/{{ inv.id }}/tope" method="post">
+              <input type="hidden" name="csrf_token" value="{{ csrf }}">
+              <div class="campo">
+                <label for="tope-{{ inv.id }}">Tope {{ "de la cuenta" if f.estado == "usada" else "" }}</label>
+                <input id="tope-{{ inv.id }}" name="tope" inputmode="numeric" maxlength="12" value="{{ f.tope | int if f.tope else '' }}">
+              </div>
+              <button type="submit" class="btn btn-borde">{{ "Rehabilitar con este tope" if f.deshabilitada else "Guardar tope" }}</button>
+            </form>
+            {% if f.estado == "usada" and not f.deshabilitada %}
+            <form class="formulario" action="/admin/invitaciones/{{ inv.id }}/deshabilitar" method="post">
+              <input type="hidden" name="csrf_token" value="{{ csrf }}">
+              <div class="campo">
+                <label for="nota-{{ inv.id }}">Motivo</label>
+                <input id="nota-{{ inv.id }}" name="nota" maxlength="500" required>
+              </div>
+              <button type="submit" class="btn btn-peligro">Deshabilitar cuenta</button>
+            </form>
+            {% endif %}
+            {% if inv.estado == "pendiente" %}
+            <form action="/admin/invitaciones/{{ inv.id }}/revocar" method="post">
+              <input type="hidden" name="csrf_token" value="{{ csrf }}">
+              <button type="submit" class="btn btn-peligro btn-ancho">Revocar</button>
+            </form>
+            {% endif %}
+          </div>
+        </details>
+        {% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <p class="caja vacio">Todavía no generaste ninguna invitación.</p>
+    {% endif %}
   </div>
-  <p>
-    <button type="button" class="boton boton-oro" data-copiar="link-invitacion">Copiar link</button>
-    <a class="boton-secundario" href="{{ whatsapp }}" target="_blank" rel="noopener noreferrer">Abrir WhatsApp</a>
-  </p>
-  <p class="aviso">El mensaje de WhatsApp no lleva datos personales: elegí vos el contacto.</p>
-</section>
-{% endif %}
-
-<section class="tarjeta">
-  <h2>Invitar cliente</h2>
-  <form class="formulario" action="/admin/invitaciones" method="post" novalidate>
-    <input type="hidden" name="csrf_token" value="{{ csrf }}">
-    {% with campo="nombre", etiqueta="Nombre (como en el DNI)", extra={"maxlength": "80", "required": "required"} %}{% include "_campo.html" %}{% endwith %}
-    {% with campo="apellido", etiqueta="Apellido (como en el DNI)", extra={"maxlength": "80", "required": "required"} %}{% include "_campo.html" %}{% endwith %}
-    {% with campo="recomendado_por_texto", etiqueta="¿Quién lo recomienda?", extra={"maxlength": "120"}, ayuda="Texto libre, o elegí un cliente abajo." %}{% include "_campo.html" %}{% endwith %}
-    <div class="campo{% if errores.get('recomendado_por_usuario_id') %} con-error{% endif %}">
-      <label for="recomendado_por_usuario_id">Cliente que lo recomienda (opcional)</label>
-      <select id="recomendado_por_usuario_id" name="recomendado_por_usuario_id">
-        <option value="">— Ninguno —</option>
-        {% for cliente, inv in clientes %}
-        <option value="{{ cliente.id }}"{% if valores.get('recomendado_por_usuario_id') == cliente.id|string %} selected{% endif %}>{{ inv.nombre }} {{ inv.apellido }} ({{ cliente.email }})</option>
-        {% endfor %}
-      </select>
-      {% if errores.get('recomendado_por_usuario_id') %}<small class="error">{{ errores['recomendado_por_usuario_id'] }}</small>{% endif %}
-    </div>
-    {% with campo="tope", etiqueta="Tope de efectivo ($)", extra={"inputmode": "numeric", "maxlength": "12", "required": "required"}, ayuda="Máximo que puede pedir esta cuenta. Lo podés cambiar cuando quieras." %}{% include "_campo.html" %}{% endwith %}
-    {% with campo="nota", etiqueta="Nota (opcional)", extra={"maxlength": "500"} %}{% include "_campo.html" %}{% endwith %}
-    <button type="submit" class="boton boton-oro">Generar link</button>
-  </form>
-</section>
-
-<section aria-labelledby="titulo-lista">
-  <h2 id="titulo-lista">Invitaciones enviadas</h2>
-  {% if filas %}
-  <ul class="lista-solicitudes">
-    {% for f in filas %}
-    {% set inv = f.inv %}
-    <li class="tarjeta">
-      <span class="estado estado-invitacion-{{ f.estado }}">{{ {"pendiente": "Pendiente", "usada": "Usada", "revocada": "Revocada", "vencida": "Vencida"}[f.estado] }}</span>
-      <strong>{{ inv.nombre }} {{ inv.apellido }}</strong>{% if f.deshabilitada %} · <span class="error">cuenta deshabilitada</span>{% else %} · tope ${{ f.tope | pesos }}{% endif %}
-      <small>Creada el {{ inv.creada_en | fecha }}{% if f.estado == "pendiente" %} · vence el {{ inv.vence_en | fecha }}{% endif %}{% if inv.usada_en %} · usada el {{ inv.usada_en | fecha }} por {{ inv.usuario.email }}{% endif %}</small>
-      <p>Recomendado por:
-        {% if inv.recomendado_por_texto %}{{ inv.recomendado_por_texto }}{% endif %}
-        {% for anterior in f.cadena %}{% if loop.first and inv.recomendado_por_texto %} · {% endif %}{{ " ← " if not loop.first }}{{ anterior.nombre }} {{ anterior.apellido }}{% endfor %}
-      </p>
-      {% if f.recomendados %}<p class="aviso">Recomendó a {{ f.recomendados }} {{ "persona" if f.recomendados == 1 else "personas" }}. <a href="/admin/recomendados/{{ inv.usuario_id }}">Ver a quiénes</a></p>{% endif %}
-      {% if f.reusos %}<p class="error alerta">⚠ Alguien intentó usar este link desde otra cuenta ({{ f.reusos }} {{ "vez" if f.reusos == 1 else "veces" }}).</p>{% endif %}
-      {% if inv.nota %}<p><small>Nota: {{ inv.nota }}</small></p>{% endif %}
-      {% if f.deshabilitada %}<p><small>Deshabilitada el {{ inv.usuario.deshabilitada_en | fecha }}: {{ inv.usuario.nota_deshabilitacion }}</small></p>{% endif %}
-
-      {% if f.estado in ("pendiente", "usada") %}
-      <form class="formulario-en-linea" action="/admin/invitaciones/{{ inv.id }}/tope" method="post">
-        <input type="hidden" name="csrf_token" value="{{ csrf }}">
-        <label for="tope-{{ inv.id }}">Tope {{ "de la cuenta" if f.estado == "usada" else "" }}</label>
-        <input id="tope-{{ inv.id }}" name="tope" inputmode="numeric" maxlength="12" value="{{ f.tope | int if f.tope else '' }}">
-        <button type="submit" class="boton-secundario">{{ "Rehabilitar con este tope" if f.deshabilitada else "Guardar tope" }}</button>
-      </form>
-      {% endif %}
-      {% if f.estado == "usada" and not f.deshabilitada %}
-      <form class="formulario-en-linea" action="/admin/invitaciones/{{ inv.id }}/deshabilitar" method="post">
-        <input type="hidden" name="csrf_token" value="{{ csrf }}">
-        <label for="nota-{{ inv.id }}">Motivo</label>
-        <input id="nota-{{ inv.id }}" name="nota" maxlength="500" required>
-        <button type="submit" class="boton-secundario">Deshabilitar cuenta</button>
-      </form>
-      {% endif %}
-      {% if inv.estado == "pendiente" %}
-      <form action="/admin/invitaciones/{{ inv.id }}/revocar" method="post">
-        <input type="hidden" name="csrf_token" value="{{ csrf }}">
-        <button type="submit" class="boton-secundario">Revocar</button>
-      </form>
-      {% endif %}
-    </li>
-    {% endfor %}
-  </ul>
-  {% else %}
-  <p class="tarjeta">Todavía no generaste ninguna invitación.</p>
-  {% endif %}
-</section>
+</div>
 {% endblock %}

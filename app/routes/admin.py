@@ -23,7 +23,7 @@ from app.core.config import (
 )
 from app.core.deps import es_sesion_admin, sesion_opcional, verificar_csrf_admin
 from app.core.limites import limitar_por_ip
-from app.core.templates import contexto_sesion, templates
+from app.core.templates import contexto_admin, templates
 from app.db.session import get_db
 from app.models.intento import MOTIVOS_INTENTO, IntentoRechazado
 from app.models.invitacion import Invitacion
@@ -42,7 +42,8 @@ from app.services.invitaciones import (
     revocar_invitacion,
     validar_datos_invitacion,
 )
-from app.services import configuracion, tarifas_admin
+from app.services import bandeja, configuracion, tarifas_admin
+from app.services.revision import listar
 from app.services.auditoria import auditar
 from app.services.sesiones import SesionActiva
 from app.services.tarifas import hoy_argentina
@@ -73,10 +74,17 @@ async def login_admin(request: Request):
 
 
 @router.get("", response_class=HTMLResponse)
-def panel(request: Request, activa: SesionActiva | None = Depends(sesion_opcional)):
+def panel(request: Request, activa: SesionActiva | None = Depends(sesion_opcional), db: Session = Depends(get_db)):
     if (ir := admin_o_login(activa)) is not None:
         return ir
-    return templates.TemplateResponse(request, "admin/panel.html", contexto_sesion(activa))
+    activas = bandeja.filas(db, listar(db, "activas"))
+    auditar(db, activa.usuario, "vista", vista="inicio")  # la bandeja muestra nombres
+    db.commit()
+    return templates.TemplateResponse(request, "admin/panel.html", {
+        **contexto_admin(activa, db, "inicio"),
+        "filas": activas,
+        "resumen": bandeja.resumen(db, activas),
+    })
 
 
 # ── Invitaciones ──────────────────────────────────────────────────────────
@@ -114,7 +122,7 @@ def _render_invitaciones(request, db, activa, valores=None, errores=None, creada
         request,
         "admin/invitaciones.html",
         {
-            **contexto_sesion(activa),
+            **contexto_admin(activa, db, "invitaciones"),
             "filas": _filas_invitaciones(db),
             "clientes": clientes_habilitados(db),
             "valores": valores or {"tope": str(int(TOPE_CLIENTE_NUEVO))},
@@ -208,7 +216,7 @@ def intentos(request: Request, motivo: str = "", activa: SesionActiva | None = D
     auditar(db, activa.usuario, "vista", vista="intentos", motivo=motivo or None)
     db.commit()
     return templates.TemplateResponse(request, "admin/intentos.html", {
-        **contexto_sesion(activa), "filas": filas, "usuarios": usuarios, "motivos": MOTIVOS_INTENTO,
+        **contexto_admin(activa, db, "intentos"), "filas": filas, "usuarios": usuarios, "motivos": MOTIVOS_INTENTO,
         "motivo": motivo if motivo in MOTIVOS_INTENTO else ""})
 
 
@@ -227,14 +235,14 @@ def recomendados(request: Request, usuario_id: str, activa: SesionActiva | None 
     auditar(db, activa.usuario, "vista", "usuario", uid, vista="recomendados")
     db.commit()
     return templates.TemplateResponse(request, "admin/recomendados.html", {
-        **contexto_sesion(activa), "raiz": raiz, "arbol": arbol_recomendados(db, uid)})
+        **contexto_admin(activa, db, "invitaciones"), "raiz": raiz, "arbol": arbol_recomendados(db, uid)})
 
 
 # ── Configuración: reglas y tarifas ───────────────────────────────────────
 def _render_configuracion(request, db, activa, mensaje=None, errores=None, valores_form=None, errores_tarifa=None,
                           tarifa_form=None, status=200):
     return templates.TemplateResponse(request, "admin/configuracion.html", {
-        **contexto_sesion(activa),
+        **contexto_admin(activa, db, "configuracion"),
         "parametros": configuracion.PARAMETROS,
         "valores": configuracion.valores(db),
         "valores_form": valores_form or {},

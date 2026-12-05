@@ -1,59 +1,67 @@
-{% extends "base.html" %}
+{% extends "admin/base_admin.html" %}
 {% block titulo %}Configuración — Panel de Luna{% endblock %}
 {% block contenido %}
-<p><a href="/admin">← Panel</a></p>
-<h1>Configuración</h1>
-{% if mensaje %}<p class="{{ 'error alerta' if errores else 'exito' }}" role="status">{{ mensaje }}</p>{% endif %}
+<div class="p-encabezado"><h1>Configuración</h1></div>
+{% if mensaje %}<p class="mensaje {{ 'error' if errores else 'ok' }}" role="status">{{ mensaje }}</p>{% endif %}
 
-<section class="tarjeta" aria-labelledby="titulo-reglas">
-  <h2 id="titulo-reglas">Reglas</h2>
-  <form class="formulario" action="/admin/configuracion" method="post" novalidate>
-    <input type="hidden" name="csrf_token" value="{{ csrf }}">
-    {% for clave, p in parametros.items() %}
-    <div class="campo{% if errores.get(clave) %} con-error{% endif %}">
-      <label for="{{ clave }}">{{ p.titulo }} ({{ p.unidad }})</label>
-      <input id="{{ clave }}" name="{{ clave }}" inputmode="numeric" maxlength="12" value="{{ valores_form.get(clave, valores[clave]) }}">
-      {% if errores.get(clave) %}<small class="error">{{ errores[clave] }}</small>{% else %}<small>{{ p.ayuda }}</small>{% endif %}
-    </div>
-    {% endfor %}
-    <button type="submit" class="boton boton-oro">Guardar reglas</button>
-  </form>
-  <p class="aviso">El tope de cada cliente se cambia en <a href="/admin/invitaciones">Invitaciones</a>.</p>
-</section>
+<div class="dos-columnas formulario-al-costado">
+  <aside aria-label="Tarifas">
+    <section class="caja" aria-labelledby="titulo-tarifas">
+      <h2 id="titulo-tarifas">Tarifas</h2>
+      <ul class="lista">
+        {% for f in tarifas %}
+        <li class="fila">
+          <span class="fila-arriba"><span class="fila-nombre">{{ f.cuotas }} {{ "cuota" if f.cuotas == 1 else "cuotas" }}</span>
+            {% if not f.vigente %}<span class="chip alta">sin tarifa vigente</span>{% endif %}</span>
+          {% if f.vigente %}<span class="fila-pie">Comisión {{ f.vigente.comision_mp | porcentaje }} + IVA · margen {{ f.vigente.margen | porcentaje }} · desde el {{ f.vigente.vigente_desde.strftime("%d/%m/%Y") }}</span>{% endif %}
+          {% for t in f.programadas %}<span class="fila-pie">Desde el {{ t.vigente_desde.strftime("%d/%m/%Y") }}: comisión {{ t.comision_mp | porcentaje }} + IVA, margen {{ t.margen | porcentaje }}</span>{% endfor %}
+        </li>
+        {% endfor %}
+      </ul>
+      <details class="desplegable"{% if errores_tarifa %} open{% endif %}>
+        <summary>Cargar una tarifa nueva</summary>
+        <p class="suave">Las tarifas no se editan: se carga una nueva desde un día. Las solicitudes ya enviadas conservan la suya.</p>
+        <form class="formulario" action="/admin/configuracion/tarifas" method="post" novalidate>
+          <input type="hidden" name="csrf_token" value="{{ csrf }}">
+          <div class="campo{% if errores_tarifa.get('cuotas') %} con-error{% endif %}">
+            <label for="cuotas">Cuotas</label>
+            <select id="cuotas" name="cuotas">{% for n in cuotas_permitidas %}<option value="{{ n }}"{% if tarifa_form.get('cuotas') == n|string %} selected{% endif %}>{{ n }}</option>{% endfor %}</select>
+            {% if errores_tarifa.get('cuotas') %}<small class="error">{{ errores_tarifa['cuotas'] }}</small>{% endif %}
+          </div>
+          {% for campo, etiqueta, ejemplo in [("comision", "Comisión de Mercado Pago sin IVA (%)", "4,40"), ("margen", "Margen de Luna (%)", "15")] %}
+          <div class="campo{% if errores_tarifa.get(campo) %} con-error{% endif %}">
+            <label for="{{ campo }}">{{ etiqueta }}</label>
+            <input id="{{ campo }}" name="{{ campo }}" inputmode="decimal" maxlength="6" placeholder="{{ ejemplo }}" value="{{ tarifa_form.get(campo, '') }}">
+            {% if errores_tarifa.get(campo) %}<small class="error">{{ errores_tarifa[campo] }}</small>{% endif %}
+          </div>
+          {% endfor %}
+          <div class="campo{% if errores_tarifa.get('vigente_desde') %} con-error{% endif %}">
+            <label for="vigente_desde">Rige desde</label>
+            <input id="vigente_desde" name="vigente_desde" type="date" min="{{ hoy }}" value="{{ tarifa_form.get('vigente_desde', hoy) }}">
+            {% if errores_tarifa.get('vigente_desde') %}<small class="error">{{ errores_tarifa['vigente_desde'] }}</small>{% endif %}
+          </div>
+          <button type="submit" class="btn btn-borde">Cargar tarifa</button>
+        </form>
+      </details>
+    </section>
+  </aside>
 
-<section class="tarjeta" aria-labelledby="titulo-tarifas">
-  <h2 id="titulo-tarifas">Tarifas</h2>
-  <ul class="lista-solicitudes">
-    {% for f in tarifas %}
-    <li>
-      <strong>{{ f.cuotas }} {{ "cuota" if f.cuotas == 1 else "cuotas" }}:</strong>
-      {% if f.vigente %}comisión {{ f.vigente.comision_mp | porcentaje }} + IVA, margen {{ f.vigente.margen | porcentaje }} (desde el {{ f.vigente.vigente_desde.strftime("%d/%m/%Y") }}){% else %}<span class="error">sin tarifa vigente</span>{% endif %}
-      {% for t in f.programadas %}<br><small>Desde el {{ t.vigente_desde.strftime("%d/%m/%Y") }}: comisión {{ t.comision_mp | porcentaje }} + IVA, margen {{ t.margen | porcentaje }}</small>{% endfor %}
-    </li>
-    {% endfor %}
-  </ul>
-  <h3>Cargar una tarifa nueva</h3>
-  <p class="aviso">Las tarifas no se editan: se carga una nueva desde un día. Las solicitudes ya enviadas conservan la suya.</p>
-  <form class="formulario" action="/admin/configuracion/tarifas" method="post" novalidate>
-    <input type="hidden" name="csrf_token" value="{{ csrf }}">
-    <div class="campo{% if errores_tarifa.get('cuotas') %} con-error{% endif %}">
-      <label for="cuotas">Cuotas</label>
-      <select id="cuotas" name="cuotas">{% for n in cuotas_permitidas %}<option value="{{ n }}"{% if tarifa_form.get('cuotas') == n|string %} selected{% endif %}>{{ n }}</option>{% endfor %}</select>
-      {% if errores_tarifa.get('cuotas') %}<small class="error">{{ errores_tarifa['cuotas'] }}</small>{% endif %}
-    </div>
-    {% for campo, etiqueta, ejemplo in [("comision", "Comisión de Mercado Pago sin IVA (%)", "4,40"), ("margen", "Margen de Luna (%)", "15")] %}
-    <div class="campo{% if errores_tarifa.get(campo) %} con-error{% endif %}">
-      <label for="{{ campo }}">{{ etiqueta }}</label>
-      <input id="{{ campo }}" name="{{ campo }}" inputmode="decimal" maxlength="6" placeholder="{{ ejemplo }}" value="{{ tarifa_form.get(campo, '') }}">
-      {% if errores_tarifa.get(campo) %}<small class="error">{{ errores_tarifa[campo] }}</small>{% endif %}
-    </div>
-    {% endfor %}
-    <div class="campo{% if errores_tarifa.get('vigente_desde') %} con-error{% endif %}">
-      <label for="vigente_desde">Rige desde</label>
-      <input id="vigente_desde" name="vigente_desde" type="date" min="{{ hoy }}" value="{{ tarifa_form.get('vigente_desde', hoy) }}">
-      {% if errores_tarifa.get('vigente_desde') %}<small class="error">{{ errores_tarifa['vigente_desde'] }}</small>{% endif %}
-    </div>
-    <button type="submit" class="boton-secundario">Cargar tarifa</button>
-  </form>
-</section>
+  <div class="principal">
+    <section class="caja" aria-labelledby="titulo-reglas">
+      <h2 id="titulo-reglas">Reglas</h2>
+      <form class="formulario" action="/admin/configuracion" method="post" novalidate>
+        <input type="hidden" name="csrf_token" value="{{ csrf }}">
+        {% for clave, p in parametros.items() %}
+        <div class="campo{% if errores.get(clave) %} con-error{% endif %}">
+          <label for="{{ clave }}">{{ p.titulo }} ({{ p.unidad }})</label>
+          <input id="{{ clave }}" name="{{ clave }}" inputmode="numeric" maxlength="12" value="{{ valores_form.get(clave, valores[clave]) }}">
+          {% if errores.get(clave) %}<small class="error">{{ errores[clave] }}</small>{% else %}<small>{{ p.ayuda }}</small>{% endif %}
+        </div>
+        {% endfor %}
+        <button type="submit" class="btn btn-oro">Guardar reglas</button>
+      </form>
+      <p class="suave">El tope de cada cliente se cambia en <a href="/admin/invitaciones">Invitaciones</a>.</p>
+    </section>
+  </div>
+</div>
 {% endblock %}

@@ -1,12 +1,12 @@
-{% extends "base.html" %}
+{% extends "admin/base_admin.html" %}
 {% block titulo %}Verificación fallida — Panel de Luna{% endblock %}
 {% block contenido %}
-<p><a href="/admin/solicitudes">← Solicitudes</a></p>
-<section class="tarjeta">
+<a class="p-volver" href="/admin/solicitudes"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>Solicitudes</a>
+<section class="caja peligro">
   <h1>Los datos de esta solicitud no pasan la verificación</h1>
-  <p class="error alerta"><strong>No transfieras dinero por esta solicitud.</strong></p>
+  <p class="mensaje error"><strong>No transfieras dinero por esta solicitud.</strong></p>
   <p>Alguno de sus datos (CBU, teléfono, DNI o CUIL) no coincide con el que se guardó cuando el cliente la envió.
     Puede ser un error o que alguien haya modificado la base. Avisale al desarrollador. Quedó registrado.</p>
-  <p><small>ID {{ s.id }}</small></p>
+  <p class="suave">ID {{ s.id }}</p>
 </section>
 {% endblock %}

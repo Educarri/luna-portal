@@ -1,13 +1,42 @@
-{% extends "base.html" %}
-{% block titulo %}Panel — Luna Servicios{% endblock %}
+{% extends "admin/base_admin.html" %}
+{% block titulo %}Panel de Luna{% endblock %}
 {% block contenido %}
-<h1>Panel de Luna</h1>
-<section class="tarjeta">
-  <p>Desde acá vas a manejar las invitaciones y las solicitudes.</p>
-  <p><a class="boton boton-oro" href="/admin/solicitudes">Solicitudes</a>
-     <a class="boton-secundario" href="/admin/invitaciones">Invitaciones</a>
-     <a class="boton-secundario" href="/admin/intentos">Intentos rechazados</a>
-     <a class="boton-secundario" href="/admin/configuracion">Configuración</a></p>
-  <p class="aviso">Por seguridad, el panel se cierra solo después de 30 minutos sin uso y, como máximo, a las 4 horas.</p>
+<div class="p-encabezado">
+  <div>
+    <p class="suave">Panel de Luna</p>
+    <h1>Hola, {{ (usuario.nombre or usuario.email.split("@")[0]).split(" ")[0] }}</h1>
+  </div>
+  <a class="btn btn-oro" href="/admin/invitaciones#invitar">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Invitar cliente</a>
+</div>
+
+{% set r = resumen %}
+<section class="kpis" aria-label="Resumen del día">
+  <a class="kpi" href="/admin/solicitudes?estado=activas">
+    <span class="kpi-etiqueta">Para revisar</span>
+    <span class="kpi-valor">{{ r.para_revisar }}</span>
+    <span class="kpi-pie">{% if r.mas_vieja %}la más vieja, hace {{ r.mas_vieja | hace }}{% else %}nada pendiente{% endif %}</span>
+  </a>
+  <div class="kpi{% if r.altas_sin_revisar %} alerta{% endif %}">
+    <span class="kpi-etiqueta">Alertas altas sin revisar</span>
+    <span class="kpi-valor">{{ r.altas_sin_revisar }}</span>
+    <span class="kpi-pie">{% if r.solicitudes_con_altas %}en {{ r.solicitudes_con_altas }} {{ "solicitud" if r.solicitudes_con_altas == 1 else "solicitudes" }}{% else %}todo revisado{% endif %}</span>
+  </div>
+  <a class="kpi" href="/admin/solicitudes?estado=aprobada">
+    <span class="kpi-etiqueta">Aprobadas por finalizar</span>
+    <span class="kpi-valor">{{ r.por_finalizar }}</span>
+    <span class="kpi-pie">{% if r.por_finalizar %}${{ r.efectivo_por_finalizar | pesos }} a transferir{% else %}ninguna{% endif %}</span>
+  </a>
+  <div class="kpi">
+    <span class="kpi-etiqueta">Solicitudes nuevas hoy</span>
+    <span class="kpi-valor">{{ r.nuevas_hoy }} <small class="suave">de {{ r.limite_diario }}</small></span>
+    <progress class="barra-progreso" max="{{ r.limite_diario }}" value="{{ [r.nuevas_hoy, r.limite_diario] | min }}">{{ r.nuevas_hoy }} de {{ r.limite_diario }}</progress>
+  </div>
 </section>
+
+<section class="caja-titulo" aria-labelledby="t-bandeja">
+  <h2 id="t-bandeja">Para hacer</h2>
+  {% if r.intentos_semana %}<a href="/admin/intentos" class="suave">{{ r.intentos_semana }} {{ "intento rechazado" if r.intentos_semana == 1 else "intentos rechazados" }} esta semana</a>{% endif %}
+</section>
+{% include "admin/_tabla_solicitudes.html" %}
 {% endblock %}
