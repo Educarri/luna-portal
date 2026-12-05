@@ -1,6 +1,6 @@
 """
 Panel de Luna (/admin). Acceso solo con una sesión de admin:
-- creada por /admin/login (OIDC con max_age, `auth_time` reciente y `sub` en ADMIN_SUBS),
+- creada por /admin/login (OIDC con max_age y `sub` en ADMIN_SUBS; `auth_time` solo si Google lo manda),
 - con duración corta (SESION_ADMIN_INACTIVIDAD / SESION_ADMIN_ABSOLUTA),
 - y con el `sub` todavía en la allowlist en cada request.
 Toda acción que cambia algo queda en `auditoria`.
@@ -63,7 +63,7 @@ def admin_o_login(activa: SesionActiva | None) -> RedirectResponse | None:
 @router.get("/login", dependencies=[Depends(limitar_por_ip("login-admin", 20, 600))])
 async def login_admin(request: Request):
     request.session["modo"] = "admin"
-    # max_age: Google vuelve a pedir la contraseña si el último login tiene más de 12 h (y devuelve auth_time).
+    # max_age: Google vuelve a pedir la contraseña si el último login tiene más de 12 h (Google no devuelve auth_time).
     respuesta = await oauth.google.authorize_redirect(
         request, GOOGLE_REDIRECT_URI, prompt="select_account", max_age=int(ADMIN_AUTH_MAX_EDAD.total_seconds())
     )

@@ -47,7 +47,7 @@ class Sesion(Base):
     ultimo_uso: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     expira_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     revocada: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
-    # Sesión de /admin: más corta y creada solo por /admin/login (allowlist + auth_time reciente).
+    # Sesión de /admin: más corta y creada solo por /admin/login (allowlist; auth_time solo si Google lo manda).
     es_admin: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     auth_time: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 

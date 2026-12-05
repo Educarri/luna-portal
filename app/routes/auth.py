@@ -3,7 +3,9 @@ Login con Google (OpenID Connect, Authorization Code + PKCE).
 
 Authlib valida en el callback: `state`, PKCE, firma del id_token contra el JWKS de Google,
 `aud`, `exp`/`iat` y `nonce`. Acá se agrega: `iss` de Google y `email_verified`.
-Para /admin (modo "admin", iniciado en /admin/login): `sub` en la allowlist y `auth_time` reciente.
+Para /admin (modo "admin", iniciado en /admin/login): `sub` en la allowlist. Google no informa `auth_time` (no está en
+sus claims_supported): si algún día llega, tiene que ser reciente; si no llega, se acepta y la protección
+queda en la allowlist, la verificación en 2 pasos de la cuenta de Luna y la sesión corta del panel.
 Nunca se loguean tokens ni datos del usuario.
 """
 import logging
@@ -115,9 +117,10 @@ async def callback(request: Request, db: Session = Depends(get_db)):
             db.commit()
             request.session.clear()
             return _error(request, "Esta cuenta no tiene acceso al panel.", status=403)
-        auth_time = auth_time_reciente(datos.get("auth_time"))
-        if auth_time is None:
-            log.warning("admin: auth_time ausente o viejo")
+        valor_auth_time = datos.get("auth_time")
+        auth_time = auth_time_reciente(valor_auth_time)
+        if valor_auth_time is not None and auth_time is None:
+            log.warning("admin: auth_time inválido o viejo")
             auditar(db, None, "admin_login_rechazado", motivo="auth_time")
             db.commit()
             request.session.clear()

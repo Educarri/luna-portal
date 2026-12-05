@@ -1,5 +1,5 @@
 """
-Acceso a /admin: allowlist por `sub`, auth_time reciente, sesión corta y auditoría.
+Acceso a /admin: allowlist por `sub`, auth_time (opcional), sesión corta y auditoría.
 Se simula la respuesta de Google como en test_auth.py.
 """
 import time
@@ -69,14 +69,22 @@ def test_cuenta_fuera_de_la_allowlist_no_entra_ni_deja_rastro(client, db):
     assert db.scalars(select(Usuario)).first() is None
 
 
+def test_sin_auth_time_entra_como_hace_google(client, db):
+    """Google no manda auth_time: el login del panel igual funciona y la sesión dura lo normal."""
+    r = loguear_admin(client, auth_time=None)
+    assert r.status_code == 303 and r.headers["location"] == "/admin"
+    sesion = db.scalars(select(Sesion)).one()
+    assert sesion.es_admin is True and sesion.auth_time is None
+    assert sesiones._aware(sesion.expira_en) - sesiones._aware(sesion.creada_en) == timedelta(hours=4)
+
+
 @pytest.mark.parametrize("auth_time", [
-    None,                                   # Google no lo mandó
     int(time.time()) - 13 * 3600,           # login de hace más de 12 h
     int(time.time()) + 3600,                # en el futuro
     "1700000000",                           # string, no número
     True,                                   # bool no cuenta como int
 ])
-def test_auth_time_ausente_o_viejo_no_entra(client, db, auth_time):
+def test_auth_time_invalido_o_viejo_no_entra(client, db, auth_time):
     r = loguear_admin(client, auth_time=auth_time)
     assert r.status_code == 403
     assert db.scalars(select(Sesion)).first() is None
