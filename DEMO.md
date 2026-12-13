@@ -71,6 +71,36 @@ sin uso; si vence a mitad de la demo, el botón "Iniciar sesión" vuelve al logi
 7. **El cliente ve el estado** en "Mis solicitudes". Luna sigue por fuera como siempre y al terminar la marca
    **finalizada**. La "Ficha para el backoffice" tiene los datos para cargarla a mano.
 
+## 3. Demo por internet desde esta PC (ngrok)
+
+Para que Luna entre desde su celular o su PC sin hosting: el portal corre acá y ngrok lo publica con HTTPS en un
+dominio fijo. **Solo con datos inventados**: lo que se cargue queda en esta PC, sin backups.
+
+### Preparar (una sola vez)
+1. Cuenta gratis en ngrok → `winget install ngrok.ngrok` → `ngrok config add-authtoken <token>` (el token está en el
+   panel de ngrok). En el panel, **Domains**: pedir el dominio fijo gratis (`xxxx.ngrok-free.app`).
+2. En `.env`: `NGROK_DOMINIO=xxxx.ngrok-free.app`. `BASE_URL` queda en `localhost`: el script lo cambia solo mientras corre.
+3. En Google Cloud, en el cliente OAuth: agregar `https://xxxx.ngrok-free.app/auth/callback` como URI de redirección
+   (dejar también la de `localhost`) y cargar como usuarios de prueba la cuenta de Luna y las de los clientes de la demo.
+4. Si Luna entra al panel con **su** cuenta: que entre una vez como cliente, sacar su `sub` con
+   `.venv/Scripts/python -m app.cli sub <email>` y sumarlo a `ADMIN_SUBS` (separado por coma).
+
+### Levantar
+Con Docker Desktop abierto, desde la carpeta del portal:
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\demo-ngrok.ps1 -Reiniciar   # base limpia con los ejemplos
+powershell -ExecutionPolicy Bypass -File scripts\demo-ngrok.ps1              # sin tocar los datos
+```
+El script levanta PostgreSQL, aplica las migraciones, abre ngrok (ventana minimizada) y el servidor, y muestra el link
+del portal y el del panel. **Ctrl+C** corta todo, ngrok incluido: desde ese momento el portal no se ve desde afuera.
+
+### Tener en cuenta
+- La primera vez que alguien abre el link, ngrok muestra un aviso propio con el botón **"Visit Site"**: avisarle a Luna.
+- La PC tiene que quedar prendida, sin suspenderse y con la ventana del script abierta.
+- Corre en modo `dev`: `/docs` queda visible y las cookies no llevan `Secure`. Aceptable para una demo corta con
+  datos falsos; **no sirve para el piloto** (para eso, la puesta en línea del plan).
+- Los límites de intentos ahora ven la IP real de cada visitante (uvicorn la toma de ngrok, que llega por `127.0.0.1`).
+
 ## Para tener en cuenta
 
 - Todos los datos de ejemplo son inventados (`@example.com`).
