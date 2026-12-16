@@ -1,18 +1,27 @@
-// Tema del panel: sigue al sistema hasta que Luna elige claro u oscuro con el botón.
+// Tema del portal y del panel: sigue al sistema hasta que la persona elige claro u oscuro con el botón.
 // La elección se guarda solo en este navegador (localStorage); si no se puede leer, sigue al sistema.
 // Se carga en <head> sin defer para aplicar el tema antes de dibujar la página (sin parpadeo).
 (function () {
   var raiz = document.documentElement;
   var sistemaOscuro = window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
 
+  var CLAVE = "luna-tema";
+  var CLAVE_VIEJA = "panel-tema";  // la usaba solo el panel; se migra una vez
+
+  function valido(v) { return v === "claro" || v === "oscuro" ? v : null; }
   function leer() {
     try {
-      var v = localStorage.getItem("panel-tema");
-      return v === "claro" || v === "oscuro" ? v : null;
+      var v = valido(localStorage.getItem(CLAVE));
+      if (!v) {
+        v = valido(localStorage.getItem(CLAVE_VIEJA));
+        if (v) localStorage.setItem(CLAVE, v);
+      }
+      localStorage.removeItem(CLAVE_VIEJA);
+      return v;
     } catch (e) { return null; }
   }
   function guardar(v) {
-    try { localStorage.setItem("panel-tema", v); } catch (e) { /* sin almacenamiento: solo esta visita */ }
+    try { localStorage.setItem(CLAVE, v); } catch (e) { /* sin almacenamiento: solo esta visita */ }
   }
   function esOscuro() {
     var elegido = raiz.getAttribute("data-tema");

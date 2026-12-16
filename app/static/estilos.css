@@ -2,6 +2,14 @@
    Contrastes verificados (WCAG AA): texto 15,7:1 · texto suave 6,3:1 ·
    blanco sobre violeta 7,9:1 · texto sobre dorado 6,4:1.
    El dorado (#C9962B) NO se usa como color de texto sobre claro (2,7:1): para eso --oro-texto. */
+/* Fuentes servidas desde el portal (sin Google Fonts): Archivo para títulos, Encode Sans para texto. */
+@font-face { font-family: "Archivo"; font-weight: 600; font-display: swap; src: url("/static/fuentes/archivo-600.woff2") format("woff2"); }
+@font-face { font-family: "Archivo"; font-weight: 700; font-display: swap; src: url("/static/fuentes/archivo-700.woff2") format("woff2"); }
+@font-face { font-family: "Encode Sans"; font-weight: 400; font-display: swap; src: url("/static/fuentes/encode-sans-400.woff2") format("woff2"); }
+@font-face { font-family: "Encode Sans"; font-weight: 500; font-display: swap; src: url("/static/fuentes/encode-sans-500.woff2") format("woff2"); }
+@font-face { font-family: "Encode Sans"; font-weight: 600; font-display: swap; src: url("/static/fuentes/encode-sans-600.woff2") format("woff2"); }
+@font-face { font-family: "Encode Sans"; font-weight: 700; font-display: swap; src: url("/static/fuentes/encode-sans-700.woff2") format("woff2"); }
+
 :root {
   --fondo: #f8f5fc;
   --superficie: #ffffff;
@@ -19,10 +27,12 @@
   --error: #b3261e;
   --sombra: 0 8px 24px rgba(91, 63, 160, 0.10);
   --radio: 16px;
-  --titulos: "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
+  --titulos: "Archivo", "Arial Narrow", sans-serif;
+  --cuerpo: "Encode Sans", system-ui, sans-serif;
 }
+/* Tema: sigue al sistema, salvo que la persona elija con el botón (data-tema en <html>, ver tema.js). */
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-tema="claro"]) {
     --fondo: #15122a;
     --superficie: #211c3d;
     --lavanda: #2c2550;
@@ -40,12 +50,31 @@
     --sombra: 0 8px 24px rgba(0, 0, 0, 0.35);
   }
 }
+:root[data-tema="oscuro"] {
+  --fondo: #15122a;
+  --superficie: #211c3d;
+  --lavanda: #2c2550;
+  --texto: #eeeaf8;
+  --texto-suave: #ada6c6;
+  --violeta: #b9a6f5;
+  --sobre-violeta: #15122a;
+  --oro: #e9c46a;
+  --oro-texto: #e9c46a;
+  --sobre-oro: #15122a;
+  --borde: #3a3363;
+  --borde-campo: #7d74a8;
+  --foco: #e9c46a;
+  --error: #ff8a80;
+  --sombra: 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+:root[data-tema="oscuro"] { color-scheme: dark; }
+@media (prefers-color-scheme: dark) { :root:not([data-tema="claro"]) { color-scheme: dark; } }
 
 * { box-sizing: border-box; }
 html { scroll-behavior: smooth; }
 body {
   margin: 0;
-  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font-family: var(--cuerpo);
   background: var(--fondo);
   color: var(--texto);
   line-height: 1.55;
@@ -75,6 +104,18 @@ section { padding: 56px 0; }
 .cuenta { display: flex; align-items: center; gap: 10px; }
 .cuenta form { margin: 0; }
 .cuenta-nombre { color: var(--texto-suave); }
+.encabezado-derecha { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: flex-end; margin-left: auto; }
+
+/* Botón de modo claro / oscuro (el mismo que en el panel) */
+.btn-tema {
+  width: 44px; height: 44px; flex: none; display: inline-grid; place-items: center; border-radius: 999px;
+  border: 1px solid var(--borde); background: var(--superficie); color: var(--texto); cursor: pointer; padding: 0;
+}
+.btn-tema:focus-visible { outline: 3px solid var(--foco); outline-offset: 2px; }
+.btn-tema svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.btn-tema .icono-sol { display: none; }
+.tema-oscuro-activo .btn-tema .icono-sol { display: block; }
+.tema-oscuro-activo .btn-tema .icono-luna { display: none; }
 
 /* ── Botones ───────────────────────────────────────────────────────────── */
 .boton, button {
